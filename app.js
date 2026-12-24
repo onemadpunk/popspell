@@ -1069,7 +1069,7 @@
         <button type="button" data-nation="england" aria-pressed="false"><span>England</span></button></div>
       <div class="parent-years" role="group" aria-label="Your child's school year"></div>
       <div class="parent-picks" aria-live="polite"><p class="hint">Choose your child's school year to see where to start.</p></div>
-      <p class="hint">Working above or below their year group? Choose the year that matches their work. Their tutor or teacher uses PopSpell too? Type the class code they gave you at the top of this page.${standalone ? "" : ` <a href="#/parents">Open this on its own page</a>.`}</p>
+      <p class="hint">Working above or below their year group? Choose the year that matches their work. Their tutor or teacher uses PopSpell too? Type the class code they gave you at the top of this page.${standalone ? "" : ` <a href="#/parents">Open this on its own page</a>.`} <a href="about.html">How PopSpell teaches, and what it doesn't claim</a>.</p>
     </section>`;
   }
   function wireParents(root) {
