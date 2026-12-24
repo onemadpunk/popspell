@@ -37,9 +37,34 @@ window.PopHome = (() => {
     }
     if (p.sqa) return byRank(all.filter(l => l.sqa === p.sqa));
     if (typeof p.climb === "string") { const re = new RegExp(p.climb); return byRank(all.filter(l => re.test(l.id))); }
-    // England's year bands: the lessons the Library puts in that band, earliest year first
-    const inBand = all.map((l, i) => ({ l, i, w: E().forWork(l.id) })).filter(x => x.w && E().bandOf(x.w) === p.band && !(p.climb === false && climbLesson(x.l.id)));
-    return inBand.sort((a, b) => (a.w.lo - b.w.lo) || (a.i - b.i)).map(x => x.l);
+    // England's year bands: the lessons the Library puts in that band, earliest year first. A Scottish lesson
+    // more than a level below the band (a First level lesson in key stage 3) stays in its own level's packs.
+    const inBand = all.map((l, i) => ({ l, i, w: E().forWork(l.id) })).filter(x => x.w && E().bandOf(x.w) === p.band && !(p.climb === false && climbLesson(x.l.id))
+      && (LEVEL_RANK[x.l.level] ?? 9) >= (BAND_FLOOR[p.band] || 0));
+    return taught(inBand, pack.subject === "Maths");
+  }
+  // Teaching order for a year band: each year in turn. In maths each strand is a unit, in the order schemes of
+  // work use (place value, then adding and subtracting, multiplying and dividing, fractions... data last); in
+  // English the strands take turns (reading, spelling, grammar, writing, talk), so every week mixes them. Inside a
+  // strand, lower levels and earlier lessons come first, so what a lesson builds on comes before it.
+  const LEVEL_RANK = { Early: 0, First: 1, Second: 2, Third: 3, Fourth: 4, Senior: 5 };
+  const BAND_FLOOR = { "Key stage 3": 2, "Key stage 4": 3 };
+  const STRAND_TURN = ["Word reading", "Spelling", "Grammar and punctuation", "Comprehension", "Composition", "Handwriting", "Spoken language",
+    "Number and place value", "Addition and subtraction", "Multiplication and division", "Fractions, decimals and percentages", "Ratio and proportion",
+    "Algebra", "Measurement", "Shape", "Position and direction", "Statistics", "Probability"];
+  function taught(items, maths) {
+    const turn = x => { const i = STRAND_TURN.indexOf(x.w.strand); return i < 0 ? STRAND_TURN.length : i; };
+    const out = [];
+    [...new Set(items.map(x => x.w.lo))].sort((a, b) => a - b).forEach(year => {
+      const strands = new Map();
+      items.filter(x => x.w.lo === year)
+        .sort((a, b) => turn(a) - turn(b) || (LEVEL_RANK[a.l.level] ?? 9) - (LEVEL_RANK[b.l.level] ?? 9) || a.i - b.i)
+        .forEach(x => { const k = turn(x); if (!strands.has(k)) strands.set(k, []); strands.get(k).push(x); });
+      const queues = [...strands.values()];
+      if (maths) queues.forEach(q => out.push(...q.map(x => x.l)));
+      else while (queues.some(q => q.length)) queues.forEach(q => { if (q.length) out.push(q.shift().l); });
+    });
+    return out;
   }
   // One school year of a CfE level (First: P2 to P4, Second: P5 to P7). Each lesson gets a place in the level:
   // the England year it's mapped to (P3 is Year 2), or, with no mapping, how far along its strand it comes.

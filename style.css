@@ -2598,3 +2598,36 @@ body.area-teacher:has(.t-app) .site-footer { display: none; }
 .fill-time .plan-body { max-width: 760px; }
 .gx-check td { width: auto; }
 .gx-check td.gx-topic { width: 17%; }
+
+/* Use next: each pupil's next lesson in maths and English, and the whole set in teaching order */
+.next-up { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; }
+.next-chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 8px 12px; border: 2px solid var(--line); border-radius: 14px;
+  background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.next-chip span { display: flex; flex-direction: column; min-width: 0; }
+.next-chip small { color: var(--muted); font-size: .75rem; }
+.next-chip b { font-size: .92rem; line-height: 1.25; }
+.next-chip:hover, .next-chip:focus-visible { border-color: var(--accent); }
+.next-chip.done { cursor: default; color: var(--good); background: var(--good-soft); border-color: transparent; font-weight: 700; font-size: .9rem; }
+.next-up-none { margin-top: 8px; }
+.lib-usenext { margin: 0 0 8px; padding: 8px 12px; border-radius: 12px; background: var(--primary-soft); }
+.use-next .next-card { margin: 12px 0; border: 2px solid var(--accent); }
+.use-next .next-card h2 { margin: 2px 0 6px; font-size: 1.3rem; }
+.next-path { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; counter-reset: step; }
+.next-path li { counter-increment: step; display: grid; grid-template-columns: 2.6rem 1fr auto; align-items: center; gap: 10px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.next-path li.done { background: var(--good-soft); border-color: transparent; }
+.next-path li.now { border: 2px solid var(--accent); }
+.next-tick { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; background: var(--primary-soft); font-weight: 800; color: var(--primary); }
+.next-tick:empty::before { content: counter(step); }
+.next-path li.done .next-tick { background: var(--good); color: #fff; }
+.next-name { display: flex; flex-direction: column; min-width: 0; }
+.next-name small { color: var(--muted); }
+.next-acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.next-step .next-title { margin: 4px 0 0; font-size: 1.25rem; }
+.next-step .plan-body p { margin: 0; }
+.next-has { margin: 8px 0 12px; padding-left: 0; list-style: none; display: grid; gap: 4px; }
+.next-foot { margin-top: 8px; }
+@media (max-width: 640px) {
+  .next-path li { grid-template-columns: 2.4rem 1fr; }
+  .next-acts { grid-column: 1 / -1; justify-content: flex-start; }
+}

@@ -166,7 +166,7 @@
   /* ---------- The dashboard frame ---------- */
 
   // The help.html section for each tab
-  const HELP_SECTIONS = { class: "class", trials: "trials", games: "games", today: "today", library: "assign", live: "live", next: "next", programme: "programme", assign: "assign", plans: "plans",
+  const HELP_SECTIONS = { class: "class", usenext: "usenext", trials: "trials", games: "games", today: "today", library: "assign", live: "live", next: "next", programme: "programme", assign: "assign", plans: "plans",
     diary: "diary", pupils: "pupils", classes: "classes", teachers: "start" };
 
   // Line icons for the teacher area's menu (24×24, drawn with the text colour)
@@ -177,6 +177,7 @@
     today: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 15l2.5 2.5L16 12"/>',
     live: '<circle cx="12" cy="12" r="3"/><path d="M6.3 6.3a8 8 0 0 0 0 11.4M17.7 6.3a8 8 0 0 1 0 11.4M3.5 3.5a12 12 0 0 0 0 17M20.5 3.5a12 12 0 0 1 0 17"/>',
     next: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+    usenext: '<path d="M4 6h9M4 12h6M4 18h9"/><path d="M15 9l4 3-4 3z"/>',
     programme: '<path d="M3 5h6a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H3zM21 5h-6a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h7z"/>',
     plans: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
     library: '<path d="M4 4h4v16H4zM10 4h4v16h-4zM15.5 5.2l3.8-1 3.9 15.4-3.8 1z"/>',
@@ -201,7 +202,7 @@
     if (current && !shownClasses.some(c => c.id === current.id)) current = shownClasses[0] || null;
     // The menu: the class page and quick trials first; the planning and record pages fold under More
     const MORE = "More tools";
-    const groups = [["Teach", [["class", "Class"], ["trials", "Quick trial"], ["games", "Games"], ["library", "Library"]]],
+    const groups = [["Teach", [["class", "Class"], ["usenext", "Use next"], ["trials", "Quick trial"], ["games", "Games"], ["library", "Library"]]],
       [MORE, [["today", "Today"], ["live", "Live"], ["next", "Next steps"], ["programme", "Programme"], ["plans", "Plans & sheets"],
         ["assign", "Assign"], ["pupils", "Pupils"], ["diary", "Diary"]]],
       ["Manage", [["classes", "Classes"]].concat(canAdmin() ? [["teachers", "Teachers"]] : [])]];
@@ -279,7 +280,7 @@
       body.querySelectorAll("[data-go-tab]").forEach(b => { b.onclick = () => { tab = b.dataset.goTab; draw(); }; });
       return;
     }
-    ({ class: drawClass, trials: drawTrials, games: drawGames, today: drawToday, library: drawLibrary, live: drawLive, next: drawNext, programme: drawProgramme, assign: drawAssign, plans: drawPlans, diary: drawDiary, pupils: drawPupils,
+    ({ class: drawClass, usenext: drawUseNext, trials: drawTrials, games: drawGames, today: drawToday, library: drawLibrary, live: drawLive, next: drawNext, programme: drawProgramme, assign: drawAssign, plans: drawPlans, diary: drawDiary, pupils: drawPupils,
       classes: drawClasses, teachers: drawTeachers })[tab](body);
   }
 
@@ -763,6 +764,7 @@
       `<button type="button" data-${name}="${esc(value)}" aria-pressed="${prefs[name] === value}"><span>${esc(text).replace(/^All (.+)/, "All<span class=\"lib-wide\"> $1</span>")}</span>${small ? `<small>${esc(small)}</small>` : ""}</button>`).join("")}</div>`;
     body.innerHTML = `<div class="work-flow lib-find">
       <h2>Find work</h2>
+      <p class="lib-usenext">Not sure what to use? <button type="button" class="linklike" data-go-usenext>Use next</button> shows each pupil's lessons in teaching order, with the sheets for each step.</p>
       <p class="hint">Choose a pupil to start at their year group, then show that level and below. Change the level if they are working ahead or need earlier work. ${prefs.pupil && !pupils.find(p => sameName(p.name, prefs.pupil))?.yearGroup ? `Add ${esc(prefs.pupil)}'s year group in Pupils, or choose a level here. ` : ""}The lesson programme and starting checks can guide your choice.</p>
       ${pupils.length ? `<div class="add-row lib-more"><label>Find lessons for
         <select id="libPupil"><option value="">Choose a pupil (optional)</option>${pupils.map(p => `<option value="${esc(p.name)}"${sameName(p.name, prefs.pupil) ? " selected" : ""}>${esc(p.name)}${p.yearGroup ? ` · ${esc(p.yearGroup)}` : ""}</option>`).join("")}</select></label>
@@ -873,6 +875,7 @@
     $("#libStrand").onchange = e => { prefs.strand = e.target.value; render(); };
     $("#libType").onchange = e => { prefs.type = e.target.value; render(); };
     $("#librarySearch").oninput = render;
+    body.querySelector("[data-go-usenext]").onclick = () => { tab = "usenext"; draw(); };
     $("#libFolder").onclick = () => { folderOnly = !folderOnly; render(); };
     $("#libResults").onclick = e => {
       const button = e.target.closest("button");
@@ -1556,8 +1559,12 @@
     body.innerHTML = `<div class="empty">Loading…</div>`;
     const classId = current.id;
     let rows, roster, sessions;
-    try { [rows, roster, sessions] = await Promise.all([cloud.assignments(classId), cloud.pupils(classId), cloud.sessions(classId, 90)]); }
+    // A year of work, for each pupil's next steps; the cards show the last 90 days
+    let paper = [], older = [];
+    try { [rows, roster, older, paper] = await Promise.all([cloud.assignments(classId), cloud.pupils(classId), cloud.sessions(classId, 365),
+      cloud.paperEvidence(classId, 365).catch(() => [])]); }
     catch (err) { return showError(err); }
+    sessions = older.filter(s => s.at >= Date.now() - 90 * 86400000);
     if (tab !== "class" || !current || current.id !== classId || !body.isConnected) return;
     classShownAt = Date.now();
     const today = todayKey();
@@ -1596,7 +1603,7 @@
           <button class="btn small" type="button" id="hideSteps">Hide these steps</button></div>
         <ol>${[
           ["Add your pupils", "Type a first name below and press <b>Add pupil</b>."],
-          ["Choose the work", "Press <b>🧭 Plan next lesson</b> on a pupil's card. It sets their online work and prints a practice sheet on the same sounds."],
+          ["Choose the work", "Press a lesson under <b>Next up</b> on a pupil's card: it sets the online work and prints the sheets for their next maths or English lesson. For spelling, <b>🧭 Plan next lesson</b> sets a list and prints a practice sheet on the same sounds."],
           ["Start the lesson", "Press <b>▶ Start lesson</b>. A new tab opens with only that child's work. The other child does the sheet, then they swap. <b>⏱ Lesson timer</b> tells you when. Finished early? <b>🎮 Fill time</b> opens a game that suits them."],
           ["Write it up", "Afterwards, press <b>📝 Lesson summary</b>. Check the notes and practice, then <b>📨 Send to family</b>: they go on the child's parent page and into an email ready for you to send."]
         ].map(([head, text], i) => `<li class="${stepDone[i] ? "done" : ""}"><b>${stepDone[i] ? "✓ " : ""}${head}.</b> ${text}</li>`).join("")}</ol>
@@ -1627,6 +1634,7 @@
             <button class="btn small" type="button" data-add-work="${esc(name)}" title="Add any piece of online work from the Library">＋ Add work</button>
             <button class="btn small" type="button" data-lesson-summary="${esc(name)}" title="After the lesson: notes and practice for the family, kept in your Diary too">📝 Lesson summary</button>
             ${(() => { const l = w.lists.concat(w.dated).find(id => catalogueList(id)); return l ? `<button class="btn small" type="button" data-mark-sheet="${esc(name)}" data-list="${esc(l)}" title="Enter how ${esc(name)} did on the paper sheet for ${esc(listTitle(l))}">✍️ Mark the sheet</button>` : ""; })()}</div>
+          ${nextUpHTML(name, roster.find(r => sameName(r.name, name)), older, paper)}
           <h3 class="class-sub">What they did</h3>
           ${done.length ? `<div class="class-results">${done.slice(0, 6).map(s => `<details class="class-result">
               <summary><span>${esc(when(s.at))}</span> <b>${esc(s.list || listTitle(s.listId))}</b> <span class="meta">${esc(score(s))}</span></summary>
@@ -1689,6 +1697,11 @@
     body.querySelectorAll("[data-fill-time]").forEach(b => { b.onclick = () => {
       const name = b.dataset.fillTime, w = workOf(name);
       fillTimeDialog(name, classId, w.row, resultsOf(name), w.lists.concat(w.dated), roster.find(r => sameName(r.name, name)));
+    }; });
+    body.querySelectorAll("[data-next-step]").forEach(b => { b.onclick = () => {
+      const name = b.dataset.nextStep, subject = b.dataset.subject, pupil = roster.find(r => sameName(r.name, name));
+      const n = nextUp(name, pupil, subject, older, paper);
+      if (n && n.lesson) nextStepDialog(name, pupil, subject, n, workOf(name).row, () => drawClass(body));
     }; });
     body.querySelectorAll("[data-plan-lesson]").forEach(b => { b.onclick = () => {
       const name = b.dataset.planLesson;
@@ -1974,6 +1987,222 @@
       ${section("🧩 Word games", "For pupils with the older look, usually P5 and up: plain screens, no mascot.", wordGamesList())}
       ${section("🎯 Number games", "For P5 to S3, whatever their look: calculating, fractions, decimals and percentages, and placing numbers on a line. Plain screens, no mascot.", numberGamesList())}`;
     body.querySelectorAll("[data-go-tab]").forEach(b => { b.onclick = () => { tab = b.dataset.goTab; draw(); }; });
+  }
+
+  /* ---------- Use next: a pupil's ready lessons in teaching order, one step at a time ----------
+     The sets are the home-school packs' own sequences (home-packs.js lessonsFor), so they follow the
+     same teaching order: Scotland by CfE level and school year, then the SQA courses; England by the
+     national curriculum's year bands, then the GCSE climbs. The pupil's year group picks the first set;
+     the teacher changes it when the pupil works above or below their year group (kept on this computer).
+     A step counts as done when the pupil has finished all of its online work, the teacher has recorded
+     a paper result for it, or the teacher marks it done here. */
+  const NEXT_KEY = "popspell-use-next";
+  const NEXT_SUBJECTS = [["Maths", "maths", "📐"], ["Literacy", "English", "📖"]];
+  const SC_PACK = { nursery: "early", p1: "early", p2: "p2", p3: "p3", p4: "p4", p5: "p5", p6: "p6", p7: "p7", s1: "third", s2: "third", s3: "fourth", s4: "n5", s5: "higher", s6: "higher" };
+  const nextStore = () => { try { return JSON.parse(localStorage.getItem(NEXT_KEY)) || {}; } catch { return {}; } };
+  const nextKey = name => `${current ? current.id : "-"}|${String(name || "").trim().toLowerCase()}`;
+  const nextOf = name => Object.assign({ packs: {}, done: [] }, nextStore()[nextKey(name)] || {});
+  const nextPut = (name, change) => {
+    const all = nextStore();
+    all[nextKey(name)] = Object.assign(nextOf(name), change);
+    try { localStorage.setItem(NEXT_KEY, JSON.stringify(all)); } catch { /* not remembered */ }
+  };
+  const HD = () => window.PopHomeData;
+  const packById = id => (HD() && id ? HD().get(id) : null);
+  // The set a year group starts on. S4 starts on National 5 and S5 and S6 on Higher: change it for National 4 or Advanced Higher.
+  function defaultPack(pupil, subject) {
+    const s = subject === "Maths" ? "maths" : "english", y = String((pupil && pupil.yearGroup) || "");
+    if (E_() && E_().isEngland(y)) {
+      const n = E_().pupilYear(y);
+      return `en-${s}-${n === 0 ? "reception" : n === 1 ? "y1" : n === 2 ? "y2" : n <= 4 ? "y34" : n <= 6 ? "y56" : n <= 9 ? "ks3" : "ks4"}`;
+    }
+    const sc = SC_PACK[y.toLowerCase()];
+    return sc ? `sc-${s}-${sc}` : "";
+  }
+  const packFor = (name, pupil, subject) => {
+    const chosen = nextOf(name).packs[subject];
+    return packById(chosen) ? chosen : (packById(defaultPack(pupil, subject)) ? defaultPack(pupil, subject) : "");
+  };
+  const packCur = pack => (pack && pack.nation === "england" ? "england" : "");
+  const pathCache = {};
+  function pathOf(packId) {
+    const pack = packById(packId);
+    if (!pack || !window.PopHome) return [];
+    if (!pathCache[packId]) { try { pathCache[packId] = window.PopHome.lessonsFor(pack); } catch (err) { console.warn("PopSpell: Use next", err); pathCache[packId] = []; } }
+    return pathCache[packId];
+  }
+  const packOptions = (subject, chosen) => ["scotland", "england"].map(nation => `<optgroup label="${nation === "scotland" ? "Scotland" : "England"}">${
+    (HD() ? HD().PACKS : []).filter(p => p.subject === subject && p.nation === nation)
+      .map(p => `<option value="${esc(p.id)}"${p.id === chosen ? " selected" : ""}>${esc(p.title)} · ${esc(p.ages)}</option>`).join("")}</optgroup>`).join("");
+  // How each step stands for one pupil: "online", "paper", "marked" or "" (not yet)
+  function stepStates(name, path, sessions, paper) {
+    const own = new Set(nextOf(name).done);
+    const sent = new Set(sessions.filter(s => sameName(s.pupil, name) && s.finished !== false && (s.words || []).length).map(s => s.listId));
+    const onPaper = new Set(paper.filter(e => sameName(e.pupil, name)).map(e => e.lessonId));
+    return path.map(l => {
+      if (own.has(l.id)) return "marked";
+      if (onPaper.has(l.id)) return "paper";
+      const online = lessonOnline(l);
+      return online.length && online.every(id => sent.has(id)) ? "online" : "";
+    });
+  }
+  const STATE_WORDS = { online: "done online", paper: "paper result recorded", marked: "marked done" };
+  function nextUp(name, pupil, subject, sessions, paper) {
+    const packId = packFor(name, pupil, subject), pack = packById(packId), path = pathOf(packId);
+    if (!pack || !path.length) return null;
+    const states = stepStates(name, path, sessions, paper);
+    const at = states.findIndex(s => !s);
+    return { pack, path, states, at, lesson: at >= 0 ? path[at] : null, cur: packCur(pack), done: states.filter(Boolean).length };
+  }
+  async function setLessonWork(name, row, l) {
+    const ids = lessonOnline(l);
+    if (!ids.length) return false;
+    const lists = row ? row.lists || [] : [];
+    // An assignment holds up to 20 pieces of work: the oldest make room for the new ones
+    const merged = lists.filter(id => !ids.includes(id)).concat(ids).slice(-20);
+    await cloud.saveAssignment(current.id, row ? row.who : name, merged);
+    return true;
+  }
+  const onlineTitles = l => lessonOnline(l).map(workTitle);
+  // One step, ready to use: set its online work, print its sheets, open the lesson, or mark it done
+  function nextStepDialog(name, pupil, subject, info, row, done) {
+    const { pack, path, at, cur } = info, l = path[at];
+    const word = (NEXT_SUBJECTS.find(([s]) => s === subject) || [, "work"])[1];
+    const made = lessonPages(l, name, cur);
+    const sheets = made.pupil, online = onlineTitles(l);
+    const dialog = document.createElement("dialog");
+    dialog.className = "worksheet-preview cal-dialog lesson-dialog next-step";
+    dialog.innerHTML = `<div class="worksheet-preview-actions"><h2>Next in ${esc(word)} for ${esc(name)}</h2><button class="btn small" type="button" data-close>Close</button></div>
+      <div class="plan-body">
+      <p class="meta">${esc(pack.title)} · step ${at + 1} of ${path.length}</p>
+      <h3 class="next-title">${esc(l.title)}</h3>
+      <p>${esc(l.intention)}</p>
+      <ul class="next-has">
+        <li>${online.length ? `💻 <b>Online:</b> ${online.map(esc).join(", ")}` : "💻 No online work in this lesson: the practice is on paper or with you."}</li>
+        <li>${sheets.length ? `🖨️ <b>To print:</b> ${sheets.map(s => esc(s.label)).join(", ")}` : "🖨️ No pupil sheet: you can print the lesson plan."}</li>
+      </ul>
+      <div class="row">
+        ${online.length ? `<button class="btn primary" type="button" data-both>${sheets.length ? "Set online work and print" : "Set the online work"}</button>` : ""}
+        ${online.length && sheets.length ? `<button class="btn" type="button" data-set>Set online work only</button>` : ""}
+        <button class="btn${online.length ? "" : " primary"}" type="button" data-print>🖨️ Print…</button>
+        <button class="btn" type="button" data-lesson>📖 The lesson plan</button>
+      </div>
+      <div class="row next-foot">
+        <button class="btn small" type="button" data-mark>✓ Done: show the next step</button>
+        <button class="btn small" type="button" data-all>See the whole set</button>
+      </div>
+      <p class="hint">Steps tick themselves when ${esc(name)} finishes the online work or you record a paper result. Already covered this another way? Mark it done.</p>
+      </div>`;
+    document.body.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    const q = sel => dialog.querySelector(sel);
+    q("[data-close]").onclick = () => dialog.close();
+    const setWork = async b => {
+      b.disabled = true;
+      try { await setLessonWork(name, row, l); notice(`✓ ${name} will see ${online.join(", ")} online.`, "ok"); return true; }
+      catch (err) { b.disabled = false; dialogError(dialog, err); return false; }
+    };
+    if (q("[data-both]")) q("[data-both]").onclick = async e => {
+      if (!(await setWork(e.currentTarget))) return;
+      dialog.close(); done();
+      if (sheets.length) lessonPrintDialog(l, name, cur, made);
+    };
+    if (q("[data-set]")) q("[data-set]").onclick = async e => { if (await setWork(e.currentTarget)) { dialog.close(); done(); } };
+    q("[data-print]").onclick = () => { dialog.close(); lessonPrintDialog(l, name, cur, made); };
+    q("[data-lesson]").onclick = () => { dialog.close(); lessonDialog(l, cur, path); };
+    q("[data-mark]").onclick = () => { nextPut(name, { done: [...new Set(nextOf(name).done.concat(l.id))] }); dialog.close(); done(); };
+    q("[data-all]").onclick = () => {
+      dialog.close();
+      nextViewPut({ pupil: name, subject });
+      tab = "usenext"; draw();
+    };
+    dialog.showModal();
+  }
+  // The "Next up" line on a pupil's card on the Class page
+  function nextUpHTML(name, pupil, sessions, paper) {
+    if (!pupil) return "";
+    if (!pupil.yearGroup && !NEXT_SUBJECTS.some(([s]) => nextOf(name).packs[s]))
+      return `<p class="hint next-up-none">Add ${esc(name)}'s year group (on their <b>Progress, PIN and parent page</b>) to see their next lesson in maths and English here.</p>`;
+    const parts = NEXT_SUBJECTS.map(([subject, word, emoji]) => {
+      const n = nextUp(name, pupil, subject, sessions, paper);
+      if (!n) return "";
+      if (!n.lesson) return `<span class="next-chip done">${emoji} ${esc(word[0].toUpperCase() + word.slice(1))}: all ${n.path.length} steps done</span>`;
+      return `<button type="button" class="next-chip" data-next-step="${esc(name)}" data-subject="${subject}" title="Step ${n.at + 1} of ${n.path.length} in ${esc(n.pack.title)}">
+        ${emoji} <span><small>Next in ${esc(word)}</small><b>${esc(n.lesson.title)}</b></span></button>`;
+    }).filter(Boolean);
+    return parts.length ? `<h3 class="class-sub">Next up</h3><div class="next-up">${parts.join("")}</div>` : "";
+  }
+  const NEXT_VIEW = `${NEXT_KEY}-view`;
+  const nextView = () => { try { return Object.assign({ pupil: "", subject: "Maths", pack: "" }, JSON.parse(localStorage.getItem(NEXT_VIEW))); } catch { return { pupil: "", subject: "Maths", pack: "" }; } };
+  const nextViewPut = change => { try { localStorage.setItem(NEXT_VIEW, JSON.stringify(Object.assign(nextView(), change))); } catch { /* not remembered */ } };
+
+  async function drawUseNext(body) {
+    const classId = current && current.id;
+    let roster = [], sessions = [], paper = [], rows = [];
+    if (classId) {
+      body.innerHTML = `<div class="empty">Loading…</div>`;
+      try {
+        [roster, sessions, paper, rows] = await Promise.all([cloud.pupils(classId), cloud.sessions(classId, 365),
+          cloud.paperEvidence(classId, 365).catch(() => []), cloud.assignments(classId)]);
+      } catch (err) { return showError(err); }
+      if (tab !== "usenext" || body !== $("#tBody") || !current || current.id !== classId) return;
+    }
+    const view = nextView();
+    const pupil = roster.find(r => sameName(r.name, view.pupil)) || null;
+    const name = pupil ? pupil.name : "";
+    const subject = NEXT_SUBJECTS.some(([s]) => s === view.subject) ? view.subject : "Maths";
+    const packId = pupil ? packFor(name, pupil, subject) : (packById(view.pack) && packById(view.pack).subject === subject ? view.pack : (subject === "Maths" ? "sc-maths-p2" : "sc-english-p2"));
+    const pack = packById(packId), path = pathOf(packId), cur = packCur(pack);
+    const states = pupil ? stepStates(name, path, sessions, paper) : path.map(() => "");
+    const at = pupil ? states.findIndex(s => !s) : -1;
+    const row = pupil ? rows.find(a => a.key !== "everyone" && sameName(a.who, name)) : null;
+    const fromYear = pupil && !nextOf(name).packs[subject];
+    body.innerHTML = `<section class="work-flow use-next">
+      <p class="hint">Every ready lesson in teaching order, one step at a time, with its sheets and online work. Choose a pupil and PopSpell shows where they are up to. For anything else, the <button type="button" class="linklike" data-go-tab="library">Library</button> still has everything.</p>
+      <div class="add-row lib-more">
+        ${roster.length ? `<label>Pupil <select id="unPupil"><option value="">Just browse the sets</option>${roster.map(r => `<option value="${esc(r.name)}"${sameName(r.name, name) ? " selected" : ""}>${esc(r.name)}${r.yearGroup ? ` · ${esc(r.yearGroup)}` : ""}</option>`).join("")}</select></label>` : ""}
+        <div class="lib-seg" role="group" aria-label="Subject">${NEXT_SUBJECTS.map(([s, word, emoji]) => `<button type="button" data-subject="${s}" aria-pressed="${s === subject}"><span>${emoji} ${esc(word[0].toUpperCase() + word.slice(1))}</span></button>`).join("")}</div>
+        <label>Set <select id="unPack">${pupil && !packId ? `<option value="">Choose a set</option>` : ""}${packOptions(subject, packId)}</select></label>
+      </div>
+      ${pupil ? `<p class="hint">${fromYear ? (packId ? `Started from ${esc(name)}'s year group (${esc(pupil.yearGroup)}). Working above or below it? Choose another set: PopSpell remembers it for ${esc(name)} on this computer.` : `Add ${esc(name)}'s year group on the Pupils page, or choose a set.`)
+        : `You chose this set for ${esc(name)}. <button type="button" class="linklike" data-reset-pack>Go back to their year group's set</button>`}</p>` : ""}
+      ${pack && path.length ? `
+        ${pupil ? (at >= 0 ? `<article class="pcard next-card">
+            <p class="eyebrow">Next for ${esc(name)} · step ${at + 1} of ${path.length}</p>
+            <h2>${esc(path[at].title)}</h2>
+            <p>${esc(path[at].intention)}</p>
+            <div class="row"><button class="btn primary" type="button" data-use="${at}">Use this step</button>
+              <button class="btn" type="button" data-open="${at}">📖 The lesson plan</button></div>
+            <p class="meta">${states.filter(Boolean).length} of ${path.length} done</p>
+          </article>` : `<article class="pcard next-card"><h2>🎉 ${esc(name)} has done every step in ${esc(pack.title)}</h2><p>Choose the next set above when they are ready.</p></article>`) : ""}
+        <ol class="next-path">${path.map((l, i) => `<li class="${states[i] ? "done" : ""}${i === at ? " now" : ""}">
+            <span class="next-tick" aria-hidden="true">${states[i] ? "✓" : i === at ? "▶" : ""}</span>
+            <span class="next-name"><b>${esc(l.title)}</b><small>${esc(cur === "england" ? (enWork(l.id) || {}).strand || l.strand : l.strand)}${states[i] ? ` · ${STATE_WORDS[states[i]]}` : ""}</small></span>
+            <span class="next-acts">
+              <button class="btn small" type="button" data-open="${i}">Open</button>
+              <button class="btn small" type="button" data-print="${i}">Print</button>
+              ${pupil ? (states[i] === "marked" ? `<button class="btn small" type="button" data-unmark="${i}">Not done</button>`
+                : states[i] ? "" : `<button class="btn small" type="button" data-mark="${i}">Mark done</button>`) : ""}
+            </span></li>`).join("")}</ol>`
+        : `<div class="empty">Choose a set to see its steps.</div>`}
+    </section>`;
+    const again = () => drawUseNext(body);
+    body.querySelectorAll("[data-go-tab]").forEach(b => { b.onclick = () => { tab = b.dataset.goTab; draw(); }; });
+    const pick = $("#unPupil");
+    if (pick) pick.onchange = () => { nextViewPut({ pupil: pick.value }); again(); };
+    body.querySelectorAll("[data-subject]").forEach(b => { b.onclick = () => { nextViewPut({ subject: b.dataset.subject }); again(); }; });
+    $("#unPack").onchange = e => {
+      if (pupil) { const packs = Object.assign({}, nextOf(name).packs); packs[subject] = e.target.value; nextPut(name, { packs }); }
+      else nextViewPut({ pack: e.target.value });
+      again();
+    };
+    const reset = body.querySelector("[data-reset-pack]");
+    if (reset) reset.onclick = () => { const packs = Object.assign({}, nextOf(name).packs); delete packs[subject]; nextPut(name, { packs }); again(); };
+    body.querySelectorAll("[data-open]").forEach(b => { b.onclick = () => lessonDialog(path[Number(b.dataset.open)], cur, path); });
+    body.querySelectorAll("[data-print]").forEach(b => { b.onclick = () => lessonPrintDialog(path[Number(b.dataset.print)], name, cur); });
+    body.querySelectorAll("[data-mark]").forEach(b => { b.onclick = () => { nextPut(name, { done: [...new Set(nextOf(name).done.concat(path[Number(b.dataset.mark)].id))] }); again(); }; });
+    body.querySelectorAll("[data-unmark]").forEach(b => { b.onclick = () => { const id = path[Number(b.dataset.unmark)].id; nextPut(name, { done: nextOf(name).done.filter(x => x !== id) }); again(); }; });
+    body.querySelectorAll("[data-use]").forEach(b => { b.onclick = () => nextStepDialog(name, pupil, subject, { pack, path, at: Number(b.dataset.use), cur }, row, again); });
   }
 
   function planLessonDialog(name, row, results, done, pupil = null) {
