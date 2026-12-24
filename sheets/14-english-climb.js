@@ -40,7 +40,19 @@
   // Quick questions for a sheet: the ones about its own texts first, then the rest, in the bank's order
   const exPick = (t, on, n) => {
     const ok = shuffle(t.items.filter(it => exUsable(it, on)));
-    return ok.filter(it => it.t && on.includes(it.t)).concat(ok.filter(it => !(it.t && on.includes(it.t)))).slice(0, n).sort((a, b) => a.n - b.n);
+    // The page has room for about n average questions. At most one "more than one reading" question (it adds an option
+    // and a line), and long ones with a quoted extract only while there's room, so the sheet stays on one A4 page.
+    const size = it => [it.q, it.a].concat(it.o, it.also || []).join(" ").length + 90 + (it.t && !on.includes(it.t) ? (it.x || "").length + 80 : 0) + (it.also ? 90 : 0);
+    let room = n * 300, also = 0;
+    const ordered = ok.filter(it => it.t && on.includes(it.t)).concat(ok.filter(it => !(it.t && on.includes(it.t))));
+    const picked = [];
+    for (const it of ordered) {
+      if (picked.length >= n || (it.also && also) || size(it) > room) continue;
+      picked.push(it); room -= size(it); if (it.also) also++;
+    }
+    // Not enough short ones: the shortest of the rest
+    for (const it of ordered.filter(it => !picked.includes(it)).sort((a, b) => size(a) - size(b))) if (picked.length < n) picked.push(it);
+    return picked.sort((a, b) => a.n - b.n);
   };
   const exLevels = levels => levels && levels.length ? `<table class="ex-levels">${levels.map(([m, d]) => `<tr><th>${exEsc(m)}</th><td>${exEsc(d)}</td></tr>`).join("")}</table>` : "";
   const exModel = (label, s) => s ? `<div class="pp-box ex-model"><b>${label}</b>${exParas(s)}</div>` : "";
