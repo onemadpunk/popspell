@@ -1268,7 +1268,11 @@ a.me-card:hover { border-color: var(--primary); }
 .sound-choices { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .sound-choices label { white-space: nowrap; }
 .roster-grid { margin: 12px 0 24px; }
-.roster-card { display: grid; gap: 8px; }
+.roster-card, .parent-card { display: grid; gap: 8px; align-content: start; }
+.parent-card label:not(.check) { display: grid; gap: 2px; font-size: .85rem; color: var(--muted); }
+.parent-card label:not(.check) > input:not([type="checkbox"]), .parent-card label:not(.check) > textarea { width: 100%; }
+.parent-card .check { text-align: left; font-size: .95rem; }
+.parent-card > * { min-width: 0; }
 .roster-card label:not(.check) { display: grid; gap: 2px; font-size: .85rem; color: var(--muted); }
 .roster-card .check { text-align: left; font-size: .95rem; margin-top: 4px; }
 .roster-card .check input { width: 20px; height: 20px; }
@@ -1306,6 +1310,21 @@ a.me-card:hover { border-color: var(--primary); }
   .lib-more label, .lib-more select, .lib-more input { width: 100%; }
 }
 .lib-more label { display: grid; gap: 2px; font-size: .85rem; font-weight: 700; color: var(--muted); }
+/* Library: the rarer filters (curriculum, level range, strand, type) fold under "More filters" */
+.lib-filters { margin: 4px 0 8px; }
+.lib-filters > summary { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; list-style: none; font-weight: 700; color: var(--primary); padding: 4px 0; }
+.lib-filters > summary::-webkit-details-marker { display: none; }
+.lib-filters > summary::before { content: "▸"; color: var(--accent); transition: transform .15s; }
+.lib-filters[open] > summary::before { transform: rotate(90deg); }
+.lib-filters-on { font-weight: 600; color: var(--muted); }
+.lib-filters-body { padding: 8px 0 0; }
+/* Pupils page: one part at a time */
+.pupil-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 16px; }
+.pupil-tabs button { padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+.pupil-tabs button[aria-selected="true"] { background: var(--t-blue, var(--primary)); border-color: var(--t-blue, var(--primary)); color: #fff; }
+.pupil-pane[hidden] { display: none; }
+.pupil-pane > .next-head { margin-top: 0; }
+@media (max-width: 560px) { .pupil-tabs { display: grid; grid-template-columns: 1fr 1fr; } }
 .library-card .lib-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; }
 .lib-level, .lib-type { font-size: .78rem; font-weight: 700; border-radius: 999px; padding: 1px 9px; background: #eef0f3; color: var(--muted); }
 .lib-level.lv-early { background: #e3f6ee; color: #11683f; }
@@ -1781,6 +1800,23 @@ tr.ws-new td { background: #f2f5fa; font-size: 10pt; }
 .qd-strip b { letter-spacing: .04em; text-transform: uppercase; }
 .qd-strip span:last-child { margin-left: auto; }
 .qd-task { margin: 10px 0 6px !important; font-weight: 600; }
+/* Comprehension ladder and reading tests (sheets/22-comprehension-ladder.js): bigger print for younger readers, tick options in a row */
+.lq-text { font-size: 12pt; }
+.lq-text.lq-young { font-size: 13.5pt; line-height: 1.55; }
+.lq-opts { margin: 2px 0 4px 1.4em !important; display: flex; flex-wrap: wrap; gap: 2px 26px; }
+.wf-box .ws-lines { margin-top: 2px; }
+/* Real past papers (sheets/25-past-papers.js): a two-column question tracker and the topic map */
+.pp-pp-how { font-size: 10pt; margin: 0 0 6px !important; }
+.pp-pp-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pp-pp-t td { height: 1.45em; padding: 2px 6px !important; }
+.pp-pp-t td:first-child { width: 2.4em; color: #475569; }
+.pp-pp-total { margin: 6px 0 !important; }
+.pp-pp-map { margin: 2px 0 0 1.4em; padding: 0; font-size: 10pt; }
+.pp-pp-map.pp-pp-cols { columns: 2; column-gap: 24px; }
+/* Spot the difference (sheets/24-spot-difference.js): two line drawings, one above the other */
+.sd-pic { display: block; width: 100%; max-height: 10.2cm; margin: 6px 0; }
+.sd-say { margin: 0 0 4px !important; }
+.sd-found { font-size: 16pt; letter-spacing: .1em; margin: 4px 0 0 !important; }
 .qd-n { display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%; background: #ffc837; color: #111; font-weight: 700; margin-right: 4px;
   -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .qd-rows { display: grid; gap: 8px 24px; margin: 4px 0 6px; }
@@ -1882,6 +1918,8 @@ tr.ws-new td { background: #f2f5fa; font-size: 10pt; }
 .ex-wlevels .ex-levels th { width: auto; }
 .ex-wlevels .ex-levels { font-size: 8.5pt; }
 .ex-model p { margin: 2px 0 4px !important; }
+.ex-marked { background: #fbfaf6; }
+.ex-marked .ex-why { font-size: 9pt; color: #334155; }
 .ex-sub { font-weight: 700; color: #0b2e6b; margin: 6px 0 2px !important; font-size: 10pt; }
 .ex-look { margin: 0 0 4px; padding-left: 1.2em; font-size: 10pt; }
 .ex-ans-part { margin-top: 6px; break-inside: avoid; }

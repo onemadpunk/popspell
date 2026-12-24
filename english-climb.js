@@ -1,5 +1,6 @@
 /* The English exam climb for a pupil working on their own (english-climb.html): GCSE English Language from
-   grade 1 to 9 in three stages, with English Literature alongside; with ?course=sqa, Scotland's climb.
+   grade 1 to 9 in three stages, with English Literature alongside; with ?course=sqa, Scotland's climb; with
+   ?course=alevel, A level English Literature and English Language (Years 12 and 13), one stage each.
    "My next step" says what to do: the stage check first, then each topic that needs work in the climb's
    order (practice until about three-quarters right), then the stage's writing tasks (planned, written on
    paper or here, checked against a list, then compared with a model answer), then a mini paper, then the
@@ -8,13 +9,14 @@
 (() => {
   "use strict";
   const X = window.PopEnglishExam;
-  const KEY_COURSE = /[?&]course=sqa\b/.test(location.search) && X.course("sqa") ? "sqa" : "gcse";
+  const ASKED = (/[?&]course=(sqa|alevel)\b/.exec(location.search) || [])[1];
+  const KEY_COURSE = ASKED && X.course(ASKED) ? ASKED : "gcse";
   const C = X.course(KEY_COURSE);
   const NAME = C.name;
   const $ = id => document.getElementById(id);
   const app = $("app");
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const SECURE = 0.75, PAPER_PASS = 0.6, KEY = KEY_COURSE === "sqa" ? "popspell-english-climb-sqa" : "popspell-english-climb";
+  const SECURE = 0.75, PAPER_PASS = 0.6, KEY = KEY_COURSE === "gcse" ? "popspell-english-climb" : `popspell-english-climb-${KEY_COURSE}`;
   const today = () => new Date().toISOString().slice(0, 10);
   const STAGES = C.STAGES, LIT = C.LIT;
 
@@ -42,11 +44,12 @@
     if (w) return { kind: "write", st, w };
     const papers = data.papers[st.key] || [];
     if (!papers.some(p => p.got / p.of >= PAPER_PASS)) return { kind: "paper", st };
-    if (st.n < STAGES.length) return { kind: "stage", st, to: stageOf(st.n + 1) };
+    // A level's two stages are two separate A levels, so finishing one is the end of the climb
+    if (st.n < STAGES.length && C.key !== "alevel") return { kind: "stage", st, to: stageOf(st.n + 1) };
     return { kind: "done", st };
   }
   const STEP_TEXT = {
-    start: () => ["Where are you starting?", `Pick the ${C.key === "sqa" ? "level" : "grade"} you’re working at now. Not sure? Start at stage 1: its check is quick, and the climb skips what you already know.`],
+    start: () => ["Where are you starting?", C.key === "alevel" ? "Pick the A level you’re taking. Its check is quick, and the climb skips what you already know." : `Pick the ${C.key === "sqa" ? "level" : "grade"} you’re working at now. Not sure? Start at stage 1: its check is quick, and the climb skips what you already know.`],
     check: s => [`Take the stage ${s.st.n} check`, `${s.st.n === 1 ? "Two questions" : "One question"} on each of the ${s.st.topics.length} topics for ${s.st.goal}. It shows which topics to work on first.`],
     topic: s => [`Practise ${s.st.n}.${s.t.n}: ${s.t.title}`, `${s.t.blurb} Eight exam-style questions; six or more right makes the topic secure.${topicState(s.t).best != null ? ` Your best so far: ${Math.round(topicState(s.t).best * 100)}%.` : ""}`],
     write: s => [`Writing task: ${s.w.kind.toLowerCase()}`, `${(C.writingWhyFor || {})[s.w.stage] || C.writingWhy || "Half of every paper is the writing question."} Plan, write for about ${s.w.minutes - 10} minutes, check your work against a list, then compare it with a model answer at ${s.w.grade}.`],
@@ -132,13 +135,13 @@
     const got = [];
     let i = 0;
     const show = () => {
-      const it = items[i], opts = X.shuffle([it.a].concat(it.o)), text = textHTML(it);
+      const it = items[i], ok = [it.a].concat(it.also || []), opts = X.shuffle(ok.concat(it.o)), text = textHTML(it);
       app.innerHTML = `${top(title, `<button class="cl-btn small" id="stop">Stop and go back</button>`)}
         <main class="cl-run ec-run${text ? " with-text" : ""}">
           ${text}
           <div class="ec-side">
             <div class="cl-meta"><span>Question ${i + 1} of ${items.length}</span><span class="cl-chip">${esc(it.topic.short)}</span></div>
-            <p class="cl-q">${esc(it.q)}</p>
+            <p class="cl-q">${esc(it.q)}</p>${it.also ? `<p class="ec-also-hint">More than one of these readings can be supported by the text. Choose one you could back up with evidence.</p>` : ""}
             <div class="cl-opts ec-opts">${opts.map((o, k) => `<button class="cl-opt" data-k="${k}">${esc(o)}</button>`).join("")}</div>
             <div id="fb"></div>
           </div>
@@ -147,11 +150,13 @@
           <button class="cl-btn primary" id="next" disabled>${i + 1 < items.length ? "Next question" : "See my result"}</button></footer>`;
       $("stop").onclick = home;
       app.querySelectorAll(".cl-opt").forEach(b => b.onclick = () => {
-        const right = opts[Number(b.dataset.k)] === it.a;
-        app.querySelectorAll(".cl-opt").forEach(x => { x.disabled = true; if (opts[Number(x.dataset.k)] === it.a) x.classList.add("good"); });
+        const pick = opts[Number(b.dataset.k)], right = ok.includes(pick);
+        app.querySelectorAll(".cl-opt").forEach(x => { x.disabled = true; if (ok.includes(opts[Number(x.dataset.k)])) x.classList.add("good"); });
         if (!right) b.classList.add("oops");
         got[i] = right ? 1 : 0;
-        $("fb").innerHTML = `<div class="cl-mark ${right ? "good" : "oops"}"><p><b>${right ? "Right." : "Not this time."}</b> ${esc(it.why)}</p></div>`;
+        // With more than one valid reading, the reason for the one chosen comes first, then the other
+        const why = !it.also ? esc(it.why) : pick === it.a || !right ? `${esc(it.why)} <i>Also valid: “${esc(it.also[0])}”.</i> ${esc(it.alsoWhy)}` : `${esc(it.alsoWhy)} <i>Also valid: “${esc(it.a)}”.</i> ${esc(it.why)}`;
+        $("fb").innerHTML = `<div class="cl-mark ${right ? "good" : "oops"}"><p><b>${right ? (it.also ? "Right: the text supports that reading." : "Right.") : "Not this time."}</b> ${why}</p></div>`;
         $("next").disabled = false; $("next").focus();
       });
       $("next").onclick = () => { if (++i < items.length) show(); else done(items.map((it2, k) => ({ it: it2, got: got[k] || 0 }))); };

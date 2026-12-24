@@ -24,7 +24,8 @@ const KEEP = arg("pdf");
 const ONLY = arg("id") ? new RegExp(arg("id")) : null; // --id regex: only entries whose id matches
 const PAPER = arg("paper"); // --paper Letter: as if the printer were set to other paper than the sheet's A4
 const KEEP_ALL = process.argv.includes("--keep-all"); // with --pdf: keep every PDF, not just the ones that don't fit
-const TWO_PAGES = /^(letter-formation|lesson-early-forming-lowercase-letters)$/;
+// Allowed two pages: letter formation, and the P4 reading test printed from its lesson (bigger First-level print, like a real test booklet)
+const TWO_PAGES = /^(letter-formation|lesson-early-forming-lowercase-letters|lesson-first-reading-test)$/;
 
 let chromium;
 try { ({ chromium } = await import("playwright")); } catch {
@@ -63,7 +64,7 @@ page.on("pageerror", e => errors.push(e.message));
 page.on("dialog", d => d.dismiss());
 await page.addInitScript(() => { window.print = () => { window.__printed = (window.__printed || 0) + 1; }; });
 await page.goto(`${base}/check.html#/teacher/library`);
-await page.waitForSelector("#libType", { timeout: 30000 });
+await page.waitForSelector("#libType", { state: "attached", timeout: 30000 }); // it sits in the folded "More filters"
 await page.evaluate(() => document.fonts && document.fonts.ready);
 
 const setType = type => page.evaluate(t => {

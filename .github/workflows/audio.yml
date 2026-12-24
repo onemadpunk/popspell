@@ -38,7 +38,8 @@ jobs:
       - name: Install Pocket TTS (CPU only) and the MP3 encoder
         run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install pocket-tts lameenc
+          # tokenizers 1.0 dropped get_vocab_size, which pocket-tts 4.0 still calls
+          pip install pocket-tts lameenc "tokenizers<1"
 
       - name: List everything the activities say
         run: node tools/activity_lines.mjs

@@ -626,12 +626,13 @@
     all.forEach((e, i) => {
       e.order = i;
       e.codes = e.codes || (e.type === "check" || e.type === "paper" ? [] : codesOf(e.id, e.level));
+      e.kdu = e.type === "check" || e.england ? "" : kduOf({ subject: e.subject, strand: e.strand, level: e.level, sqa: e.lesson && e.lesson.sqa });
       // England: the national curriculum year, band and strand for the same work
       const w = e.type === "check" ? null : enWork(e.id);
       e.en = w;
       e.band = w ? E_().bandOf(w) || EN_NONE : "";
       e.enStrand = e.type === "check" ? FIND_LEVEL : w && w.strand ? w.strand : EN_NONE;
-      e.search = fold(`${e.title} ${e.also || ""} ${e.enTitle || ""} ${SUBJECT_WORDS[e.subject] || ""} ${e.strand} ${e.stage || ""} ${e.organiser || ""} ${e.codes.join(" ")} ${e.level} ${LIB_TYPES[e.type]} ${e.detail} ${e.list ? e.list.items.map(it => it.spelling).join(" ") : ""}
+      e.search = fold(`${e.title} ${e.also || ""} ${e.enTitle || ""} ${SUBJECT_WORDS[e.subject] || ""} ${e.strand} ${e.stage || ""} ${e.organiser || ""} ${e.codes.join(" ")} ${e.kdu} ${e.level} ${LIB_TYPES[e.type]} ${e.detail} ${e.list ? e.list.items.map(it => it.spelling).join(" ") : ""}
         ${w ? `${w.label} ${w.domain} ${w.strand} ${w.statements.map(s => s.wording).join(" ")}` : ""} ${e.print ? "printable worksheet sheet" : "online"}`);
       SEARCH_ALSO.forEach(([found, also]) => { if (found.test(e.search)) e.search += ` ${also}`; });
       // Teachers' other names for tricky words, found from the title so the whole phonics strand doesn't match
@@ -645,6 +646,9 @@
 
   // Where a ready lesson sits in Scotland's draft Know, Do, Understand frameworks (Education Scotland, November 2026).
   // The drafts have no statement codes and may change, so this names the strand and heading only. It is a provisional guide.
+  // Numeracy and mathematics are one draft framework ("Draft Technical Framework: Numeracy and Mathematics", November 2026),
+  // with no separate numeracy strand, so the old MNU (numeracy) outcomes map through the same strands as MTH ones.
+  // The same tags go on every activity, sheet and word list in the Library, from its strand and level (libraryEntries).
   const KDU_LIT_YOUNG = {
     "Handwriting": "Language Foundation · Concepts of print and letter knowledge",
     "Listening and sounds": "Oral Language and Interaction; Language Foundation · Phonological awareness, phonemic awareness and phonics",
@@ -658,6 +662,7 @@
   };
   const KDU_LIT_OLDER = {
     "Handwriting": "Tools for Writing",
+    "Listening and sounds": "Communicating and Interacting",
     "Listening and talking": "Communicating and Interacting",
     "Reading: phonics and tricky words": "Tools for Reading Comprehension",
     "Reading: understanding stories": "Story and Identity; How Texts Work; Tools for Reading Comprehension",
@@ -669,12 +674,12 @@
   const KDU_MATHS = {
     "Number": "Quantity, Numbers and the Algebraic Properties of Number · Number systems and structures; Number relationships and operations",
     "Money": "Quantity, Numbers and the Algebraic Properties of Number · Finance",
-    "Fractions, decimals and percentages": "Proportional reasoning",
+    "Fractions, decimals and percentages": "Quantity, Numbers and the Algebraic Properties of Number · Proportional reasoning",
     "Patterns and missing numbers": "Quantity, Numbers and the Algebraic Properties of Number · Patterns and sequences; Expressions, equations and relationships",
     "Measurement": "Shape, Space and Measurement · Measures",
     "Time": "Shape, Space and Measurement · Measures",
     "Shape and angles": "Shape, Space and Measurement · Properties of shapes and solids; Position and movement",
-    "Data and chance": "Information, Data and Uncertainty"
+    "Data and chance": "Information, Data and Uncertainty · Data management; Data analysis and interpretation; Probability"
   };
   const kduOf = l => {
     if (!l || l.england || !l.strand || l.sqa) return "";
@@ -730,7 +735,7 @@
   }
   const saveLibraryPrefs = p => { try { localStorage.setItem(LIB_KEY, JSON.stringify(p)); } catch { /* fine */ } };
 
-  const BAND_AGES = { Reception: "Age 4–5", "Year 1": "Age 5–6", "Year 2": "Age 6–7", "Years 3–4": "Age 7–9", "Years 5–6": "Age 9–11", "Key stage 3": "Age 11–14", "Key stage 4": "Age 14–16" };
+  const BAND_AGES = { Reception: "Age 4–5", "Year 1": "Age 5–6", "Year 2": "Age 6–7", "Years 3–4": "Age 7–9", "Years 5–6": "Age 9–11", "Key stage 3": "Age 11–14", "Key stage 4": "Age 14–16", "Sixth form (A level)": "Age 16–18" };
   const pupilLibraryLevel = pupil => {
     if (E_() && E_().isEngland(pupil.yearGroup)) {
       const year = E_().pupilYear(pupil.yearGroup);
@@ -738,6 +743,7 @@
     }
     return { cur: "", level: CFE_YEARS[String(pupil.yearGroup || "").toLowerCase()] || (/^S[4-6]$/.test(pupil.yearGroup || "") ? "Third" : "") };
   };
+  let libFiltersOpen = false; // "More filters" stays open or closed as the teacher left it
   async function drawLibrary(body) {
     const prefs = libraryPrefs();
     const classId = current && current.id;
@@ -767,27 +773,32 @@
       <p class="lib-usenext">Not sure what to use? <button type="button" class="linklike" data-go-usenext>Use next</button> shows each pupil's lessons in teaching order, with the sheets for each step.</p>
       <p class="hint">Choose a pupil to start at their year group, then show that level and below. Change the level if they are working ahead or need earlier work. ${prefs.pupil && !pupils.find(p => sameName(p.name, prefs.pupil))?.yearGroup ? `Add ${esc(prefs.pupil)}'s year group in Pupils, or choose a level here. ` : ""}The lesson programme and starting checks can guide your choice.</p>
       ${pupils.length ? `<div class="add-row lib-more"><label>Find lessons for
-        <select id="libPupil"><option value="">Choose a pupil (optional)</option>${pupils.map(p => `<option value="${esc(p.name)}"${sameName(p.name, prefs.pupil) ? " selected" : ""}>${esc(p.name)}${p.yearGroup ? ` · ${esc(p.yearGroup)}` : ""}</option>`).join("")}</select></label>
-        <label>Show levels <select id="libRange"><option value="exact"${prefs.range !== "upto" ? " selected" : ""}>Selected level only</option><option value="upto"${prefs.range === "upto" ? " selected" : ""}>Selected level and below</option></select></label></div>`
-        : `<div class="add-row lib-more"><label>Show levels <select id="libRange"><option value="exact"${prefs.range !== "upto" ? " selected" : ""}>Selected level only</option><option value="upto"${prefs.range === "upto" ? " selected" : ""}>Selected level and below</option></select></label></div>`}
-      ${E_() ? `<div class="lib-seg lib-cur" role="group" aria-label="Curriculum">
-        <button type="button" data-cur="" aria-pressed="${!en}"><span>Scotland</span><small>CfE levels</small></button>
-        <button type="button" data-cur="england" aria-pressed="${en}"><span>England</span><small>National curriculum</small></button></div>` : ""}
+        <select id="libPupil"><option value="">Choose a pupil (optional)</option>${pupils.map(p => `<option value="${esc(p.name)}"${sameName(p.name, prefs.pupil) ? " selected" : ""}>${esc(p.name)}${p.yearGroup ? ` · ${esc(p.yearGroup)}` : ""}</option>`).join("")}</select></label></div>` : ""}
       ${segment("level", prefs.range === "upto" ? (en ? "Up to year" : "Up to level") : (en ? "Year" : "Level"), [["", en ? "All years" : "All levels"]].concat(levels), " lib-years")}
       ${segment("subject", "Subject", [["", "All subjects"]].concat(LIB_SUBJECTS.map(s => [s, s, SUBJECT_ALSO[s]])))}
       <div class="add-row lib-more">
-        <label>Strand <select id="libStrand"></select></label>
-        <label>Type <select id="libType"><option value="">All types</option>${Object.entries(LIB_TYPES).map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select></label>
         <label>Search <input id="librarySearch" type="search" placeholder="Words, skills or a year (maths P5, Year 4)"></label>
         <button class="btn small" type="button" id="libFolder" aria-pressed="false">⭐ My folder (<span id="favCount">0</span>)</button>
       </div>
+      <details class="lib-filters" id="libFilters"${libFiltersOpen ? " open" : ""}>
+        <summary>More filters<span class="lib-filters-on" id="libFiltersOn"></span></summary>
+        <div class="lib-filters-body">
+        ${E_() ? `<div class="lib-seg lib-cur" role="group" aria-label="Curriculum">
+          <button type="button" data-cur="" aria-pressed="${!en}"><span>Scotland</span><small>CfE levels</small></button>
+          <button type="button" data-cur="england" aria-pressed="${en}"><span>England</span><small>National curriculum</small></button></div>` : ""}
+        <div class="add-row lib-more">
+          <label>Show levels <select id="libRange"><option value="exact"${prefs.range !== "upto" ? " selected" : ""}>Selected level only</option><option value="upto"${prefs.range === "upto" ? " selected" : ""}>Selected level and below</option></select></label>
+          <label>Strand <select id="libStrand"></select></label>
+          <label>Type <select id="libType"><option value="">All types</option>${Object.entries(LIB_TYPES).map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select></label>
+        </div></div>
+      </details>
       <p class="hint" id="libraryCount"></p></div>
       <div id="libResults"></div>`;
     const tagOf = e => (en
       ? `<span class="lib-level lv-${(e.band || "any").toLowerCase().replace(/[^a-z0-9]+/g, "-")}">${esc(e.type === "check" ? "Any year" : e.en ? e.en.label : "Any year")}</span>`
       : `<span class="lib-level${e.level ? ` lv-${e.level.toLowerCase()}` : ""}">${e.level ? esc(levelName(e.level)) : "Any level"}</span>`);
     const codesLine = e => (en ? (e.en && e.en.statements.length ? `<p class="prog-codes">${esc(ncSource(e.en))}: ${esc(e.en.label)} · ${esc(e.en.domain)}</p>` : "")
-      : e.codes.length ? `<p class="prog-codes">CfE ${esc(e.codes.join(", "))}</p>` : "");
+      : e.codes.length || e.kdu ? `<p class="prog-codes">${e.codes.length ? `CfE ${esc(e.codes.join(", "))}` : ""}${e.codes.length && e.kdu ? " · " : ""}${e.kdu ? `<span title="Scotland's draft Know, Do, Understand framework (November 2026): may still change">New curriculum (draft): ${esc(e.kdu)}</span>` : ""}</p>` : "");
     // My folder: the resources a teacher uses most, kept on this device
     const favKey = `popspell-folder-${me ? me.uid : "teacher"}`;
     const favs = new Set((() => { try { return JSON.parse(localStorage.getItem(favKey) || "[]"); } catch { return []; } })());
@@ -817,6 +828,9 @@
       if (prefs.strand && !strands.includes(prefs.strand)) prefs.strand = "";
       $("#libStrand").innerHTML = `<option value="">All strands</option>${strands.map(s => `<option${s === prefs.strand ? " selected" : ""}>${esc(s)}</option>`).join("")}`;
       $("#libType").value = prefs.type;
+      // The rarer filters fold away; their summary says which are on, so nothing is hidden by surprise
+      const on = [en ? "England" : "", prefs.range === "upto" ? "this level and below" : "", prefs.strand, prefs.type ? LIB_TYPES[prefs.type] : ""].filter(Boolean);
+      $("#libFiltersOn").textContent = on.length ? `· ${on.join(", ")}` : "";
       body.querySelector(".lib-years").setAttribute("aria-label", `${prefs.range === "upto" ? "Up to " : ""}${en ? "year" : "level"}`);
       body.querySelectorAll("[data-level]").forEach(b => b.setAttribute("aria-pressed", b.dataset.level === prefs.level));
       body.querySelectorAll("[data-subject]").forEach(b => b.setAttribute("aria-pressed", b.dataset.subject === prefs.subject));
@@ -877,6 +891,7 @@
     $("#librarySearch").oninput = render;
     body.querySelector("[data-go-usenext]").onclick = () => { tab = "usenext"; draw(); };
     $("#libFolder").onclick = () => { folderOnly = !folderOnly; render(); };
+    $("#libFilters").addEventListener("toggle", e => { libFiltersOpen = e.target.open; });
     $("#libResults").onclick = e => {
       const button = e.target.closest("button");
       if (!button) return;
@@ -926,7 +941,9 @@
     const M = window.PopLessons.MINUTES;
     const work = id => (forPrint || !previewHref(id) ? esc(workTitle(id)) : `<a href="${esc(previewHref(id))}" target="_blank" rel="noopener">${esc(workTitle(id))}</a>`);
     const en = cur === "england" ? enWork(l.id) : null;
-    const curriculum = l.sqa ? `<p><b>Success criteria:</b></p><ul class="lesson-criteria">${l.criteria.map(c => `<li>${esc(c)}</li>`).join("")}</ul>
+    const curriculum = l.alevel ? `<p><b>Success criteria:</b></p><ul class="lesson-criteria">${l.criteria.map(c => `<li>${esc(c)}</li>`).join("")}</ul>
+        <p><b>Course:</b> ${esc(l.alevel)} (England, sixth form, after GCSE). Written from the Department for Education's A level subject content, which every exam board follows; the questions are PopSpell's own, not past papers.</p>`
+      : l.sqa ? `<p><b>Success criteria:</b></p><ul class="lesson-criteria">${l.criteria.map(c => `<li>${esc(c)}</li>`).join("")}</ul>
         <p><b>SQA course:</b> ${esc(l.sqa)} (senior phase, after CfE Fourth level). Written from SQA's course specification; the questions are PopSpell's own, not past papers.</p>`
       : !en ? (l.england
       ? `<p class="hint">From England's curriculum: in CfE this comes after Second level, so there's no CfE version.</p>
@@ -1687,7 +1704,7 @@
     body.querySelectorAll("[data-pupil-page]").forEach(b => { b.onclick = () => {
       const r = roster.find(x => sameName(x.name, b.dataset.pupilPage));
       if (r) openRoster.add(r.key);
-      tab = "pupils"; draw();
+      pupilsView = "roster"; tab = "pupils"; draw();
       setTimeout(() => { const card = r && document.querySelector(`[data-roster="${CSS.escape(r.key)}"]`); if (card) card.scrollIntoView({ block: "start" }); }, 600);
     }; });
     body.querySelectorAll("[data-lesson-summary]").forEach(b => { b.onclick = () => {
@@ -3653,7 +3670,7 @@
   }
   function levelsHTML(r, prog) {
     const c = levelCheck(r, prog);
-    if (!c.expected) return `<p class="hint prog-levels">Add ${esc(r.name)}'s year group (in Pupils) to see what's expected for their age next to where they're working: a CfE level for P1–S6, or a national curriculum year for Reception–Year 11.</p>`;
+    if (!c.expected) return `<p class="hint prog-levels">Add ${esc(r.name)}'s year group (in Pupils) to see what's expected for their age next to where they're working: a CfE level for P1–S6, or a national curriculum year for Reception–Year 11, or Year 12–13 for A level.</p>`;
     if (c.england) return `<div class="prog-levels"><p><b>🎯 Expected for ${esc(c.year)}</b> (${esc(c.expected.stage)}): ${esc(c.expected.text)}.</p>
       ${c.areas.map(a => `<p><span class="lv-badge lv-${a.status}">${yearStatus(c.year, a.status)}</span> <b>${a.area}:</b> working on ${esc(a.level)} work (${esc(a.domain)})</p>`).join("")}${LEVEL_EVIDENCE}</div>`;
     return `<div class="prog-levels"><p><b>🎯 Expected for ${esc(c.year)}:</b> ${c.expected[0]} level (${esc(c.expected[1])}).</p>
@@ -4314,7 +4331,7 @@
   /* ---------- New pupil: profile, Pip's Sound Quest, and the starting assessment report ---------- */
 
   // A pupil's year group also says which curriculum they follow: P1 to S6 are Scotland's,
-  // Reception and Year 1 to Year 11 are England's
+  // Reception and Year 1 to Year 13 are England's
   const YEAR_GROUPS = ["Nursery", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "S1", "S2", "S3", "S4", "S5", "S6"];
   const ENGLAND_YEARS = () => (E_() ? E_().YEARS.map(y => y[0]) : []);
   const yearOptions = chosen => `<optgroup label="Scotland (Curriculum for Excellence)">${YEAR_GROUPS.map(y => `<option${chosen === y ? " selected" : ""}>${y}</option>`).join("")}</optgroup>
@@ -4328,7 +4345,7 @@
   };
   // Pupils from S1 and Year 7 up see the older look: no mascot or stickers, calmer colours. Their
   // work still follows the level they're working at; this is only how the screens look.
-  const OLDER_FROM = new Set(["S1", "S2", "S3", "S4", "S5", "S6", "Year 7", "Year 8", "Year 9", "Year 10", "Year 11"]);
+  const OLDER_FROM = new Set(["S1", "S2", "S3", "S4", "S5", "S6", "Year 7", "Year 8", "Year 9", "Year 10", "Year 11", "Year 12", "Year 13"]);
   const LOOK_CHOICES = [["auto", "Automatic (from their year group)"], ["younger", "PopSpell's usual look, with Pip"], ["older", "Older look, no mascot or stickers"]];
   const lookFor = (choice, yearGroup) => (choice === "older" || (choice !== "younger" && OLDER_FROM.has(yearGroup)) ? "older" : "");
   const NEED_CHIPS = ["Dyslexia (or suspected)", "English as an additional language", "ADHD", "Speech and language", "Hearing", "Sight", "Anxious about learning", "Needs short tasks"];
@@ -5157,6 +5174,7 @@
   const parentData = () => Promise.all([cloud.sessions(current.id, PARENT_DAYS), cloud.assignments(current.id)]);
 
   let days = 30;
+  let pupilsView = "roster"; // which part of the Pupils page is showing
   const openRoster = new Set();
   const PERIODS =[[7, "Last 7 days"], [30, "Last 30 days"], [91, "Last 3 months (a term)"], [365, "Last year"], [3650, "Everything"]];
 
@@ -5212,65 +5230,49 @@
     roster.forEach(r => { const row = lookRow(r), want = lookFor(row.lookChoice, r.yearGroup);
       if (want !== (row.look || "")) cloud.saveLook(current.id, r.name, row.lookChoice, want).catch(() => {}); });
     const dueTomorrow = roster.filter(r => r.reminderOptIn && r.parentEmail && r.nextLessonDate === tomorrowKey()).length;
+    // The page shows one part at a time: the pupils themselves, their progress, the parent page and reports
+    const PANES = [["roster", "👥 Pupils"], ["progress", "📊 Progress"], ["parent", "👪 Parent page"], ["reports", "📄 Reports"]];
+    if (!PANES.some(([k]) => k === pupilsView)) pupilsView = "roster";
+    const pane = (key, html) => `<section class="pupil-pane" id="pane-${key}" role="tabpanel" aria-labelledby="ptab-${key}"${pupilsView === key ? "" : " hidden"}>${html}</section>`;
+    // Pupils with results who aren't on the roster yet still get reports
+    const reportNames = [...roster.map(r => r.name), ...pupils.filter(p => !roster.some(r => sameName(r.name, p.pupil))).map(p => p.pupil)]
+      .sort((x, y) => x.localeCompare(y));
     body.innerHTML = `
-      <div class="next-head"><h2 class="t-h2">Pupils in ${esc(current.name)}</h2><div class="row">
+      <h2 class="t-h2">Pupils in ${esc(current.name)}</h2>
+      <div class="pupil-tabs" role="tablist" aria-label="Pupils page">${PANES.map(([k, t]) =>
+        `<button type="button" role="tab" id="ptab-${k}" data-pane="${k}" aria-controls="pane-${k}" aria-selected="${pupilsView === k}">${t}</button>`).join("")}</div>
+      ${pane("roster", `
+      <div class="row"><button class="btn primary" id="newPupil">🌟 New pupil: profile and assessment</button>
         <button class="btn" id="setUpTablet">Set up pupil tablet</button>
         <button class="btn" id="calAll">🗓️ Lessons to my calendar</button>
-        <button class="btn" id="pnAll">📅 Parents' night reports (whole class)</button>
-        ${roster.some(r => nextYear(r.yearGroup)) ? `<button class="btn" id="newYear">🎓 New school year</button>` : ""}
-        <button class="btn primary" id="newPupil">🌟 New pupil: profile and assessment</button></div></div>
-      <p class="hint">Pupils can already sign in with the class code and their first name: nothing more is needed. A personal link and four-digit PIN (<b>Issue pupil login</b>) is optional, for families who want extra privacy at home. On a shared tablet, set up name tiles here once; children then tap their own tile and enter the PIN. Parent contact details stay in the teacher area.</p>
-      <p class="pill">${dueTomorrow} reminder${dueTomorrow === 1 ? "" : "s"} due tomorrow</p>
+        ${roster.some(r => nextYear(r.yearGroup)) ? `<button class="btn" id="newYear">🎓 New school year</button>` : ""}</div>
+      <p class="hint">Pupils can already sign in with the class code and their first name: nothing more is needed. A personal link and four-digit PIN (<b>Issue pupil login</b>) is optional, for families who want extra privacy at home. On a shared tablet, set up name tiles here once; children then tap their own tile and enter the PIN.</p>
       <form class="add-row" id="addPupil"><input type="text" id="rosterName" maxlength="40" aria-label="Pupil's first name" placeholder="Pupil's first name (and initial)" required>
         <input type="email" id="rosterParent" aria-label="Parent email (optional)" placeholder="Parent email (optional)">
         <button class="btn primary" type="submit">Add pupil</button></form>
-      ${roster.length ? `<div class="pupil-grid roster-grid">${roster.map(r => `<article class="pcard roster-card" data-roster="${esc(r.key)}">
+      ${roster.length ? `<div class="pupil-grid roster-grid">${roster.map(r => `<article class="pcard roster-card" data-roster="${esc(r.key)}" data-pk="${esc(r.key)}">
         <div class="next-head"><h3>${esc(r.name)}${r.yearGroup ? ` <span class="meta">${esc(r.yearGroup)}</span>` : ""}${r.reminderOptIn && r.nextLessonDate === tomorrowKey() ? ` <span class="t-role">Reminder tomorrow</span>` : ""}</h3>
           <div class="row"><button class="btn small primary" data-assign-pupil="${esc(r.name)}">📌 Set work</button>
             <button class="btn small" data-issue-login="${esc(r.key)}">${r.loginCode ? "Replace PIN" : "Issue pupil login"}</button>
             <button class="btn small" data-assess="${esc(r.key)}">🌟 Assessment and report</button>
             ${pupils.some(p => sameName(p.pupil, r.name)) ? `<button class="btn small" data-results="${esc(r.name)}">📊 Results</button>` : ""}</div></div>
         <details class="roster-more" data-key="${esc(r.key)}"${openRoster.has(r.key) ? " open" : ""}>
-          <summary>${r.nextLessonDate >= todayKey() ? `Next lesson ${esc(day(new Date(`${r.nextLessonDate}T12:00:00Z`).getTime()))}${r.lessonTime ? ` at ${esc(r.lessonTime)}` : ""} · ` : ""}More: reports, year group, lesson date, homework, home login and parent page</summary>
+          <summary>${r.nextLessonDate >= todayKey() ? `Next lesson ${esc(day(new Date(`${r.nextLessonDate}T12:00:00Z`).getTime()))}${r.lessonTime ? ` at ${esc(r.lessonTime)}` : ""} · ` : ""}More: year group, lesson date and homework</summary>
           <div class="roster-more-body">
-        <div class="row"><button class="btn small" type="button" data-report="${esc(r.name)}">📄 Progress report</button>
-          <button class="btn small" type="button" data-pn="${esc(r.name)}">📅 Parents' night report</button>
-          <button class="btn small" type="button" data-phonics="${esc(r.key)}">🔤 Phonics check practice</button></div>
         <div class="add-row"><label>Year group <select data-year><option value="">Not set</option>${yearOptions(r.yearGroup)}</select></label>
           <label>${esc(r.name)}'s screens <select data-look>${LOOK_CHOICES.map(([v, t]) => `<option value="${v}"${lookRow(r).lookChoice === v ? " selected" : ""}>${t}</option>`).join("")}</select></label></div>
         <p class="hint">Automatic gives S1 and Year 7 upwards the older look. Their work still follows the level they're working at.</p>
-        <label>Parent email <input type="email" data-parent value="${esc(r.parentEmail || "")}" placeholder="parent@example.com"></label>
-        <label class="check"><input type="checkbox" data-optin ${r.reminderOptIn ? "checked" : ""}> Parent requested reminders</label>
         <div class="add-row"><label>Next lesson <input type="date" data-lesson-date value="${esc(r.nextLessonDate || "")}"></label>
           <label>Time <input type="time" data-lesson-time value="${esc(r.lessonTime || "")}"></label>
           <button class="btn small" type="button" data-calendar="${esc(r.key)}">🗓️ Add to calendar</button></div>
         <label>Homework list <select data-homework>${catalogueOptions()}</select></label>
-        <div class="parent-box">
-          <p><b>🏠 Home login</b></p>
-          <p class="hint">A parent opens ${esc(r.name)}'s personal link; ${esc(r.name)} enters the PIN. The link alone cannot change progress.</p>
-          ${r.loginCode ? `<div class="add-row"><input type="text" readonly class="t-link" value="${esc(homeLink(r.name))}" aria-label="Home login link">
-            <button class="btn small" data-home-copy="${esc(r.key)}">📋 Copy</button>
-            <button class="btn small primary" data-home-email="${esc(r.key)}">✉️ Email home login</button></div>` : `<p class="hint">Issue this pupil's login to make their home link.</p>`}
-        </div>
-        <div class="parent-box">
-          <p><b>👪 Parent page</b>${r.parentLink ? ` <span class="meta">· updated ${r.parentAt ? esc(day(r.parentAt)) : "—"}</span>` : ""}</p>
-          <label>Note for home, shown on the parent page
-            <textarea data-parent-note rows="2" maxlength="1000" placeholder="e.g. Great effort this week! Practise the ai words at bedtime.">${esc(r.parentNote || "")}</textarea></label>
-          ${r.parentLink ? `
-            <div class="add-row"><input type="text" readonly class="t-link" value="${esc(parentURL(r.parentLink))}" aria-label="Parent link">
-              <button class="btn small" data-parent-copy="${esc(r.key)}">📋 Copy</button>
-              <a class="btn small" href="${esc(parentURL(r.parentLink))}" target="_blank" rel="noopener">Open</a></div>
-            <div class="row"><button class="btn small" data-parent="update" data-key="${esc(r.key)}">Update now</button>
-              <button class="btn small" data-parent="new" data-key="${esc(r.key)}">Make a new link</button>
-              <button class="btn small" data-parent="off" data-key="${esc(r.key)}">Turn off</button></div>`
-          : `<button class="btn small" data-parent="make" data-key="${esc(r.key)}">Make a parent link</button>`}
-        </div>
+        <p class="hint">Parent email, reminders, home login and the parent page are under <button class="linklike" type="button" data-go-pane="parent">👪 Parent page</button>.</p>
         <div class="row"><button class="btn small" data-save-pupil="${esc(r.key)}">Save details</button>
-          ${r.reminderOptIn && r.parentEmail && r.nextLessonDate === tomorrowKey() ? `<button class="btn small" data-email-pupil="${esc(r.key)}">Prepare tomorrow's reminder</button>` : ""}
           ${r.homeworkList ? `<button class="btn small" data-print-homework="${esc(r.key)}">Print homework / Save PDF</button>` : ""}
           <button class="btn small danger" data-delete-pupil="${esc(r.key)}">🗑️ Delete pupil and records</button></div>
           </div></details>
-      </article>`).join("")}</div>` : `<div class="empty">No pupils added yet.</div>`}
+      </article>`).join("")}</div>` : `<div class="empty">No pupils added yet.</div>`}`)}
+      ${pane("progress", `
       <div class="row t-row">
         <label class="t-class">Show <select id="days">${PERIODS.map(([d, t]) => `<option value="${d}"${d === days ? " selected" : ""}>${t}</option>`).join("")}</select></label>
         <p class="hint">${esc(current.name)}: ${sessions.length} lists done by ${pupils.length} pupils.</p>
@@ -5316,18 +5318,68 @@
           ${english.length ? `<h2 class="t-h2">National curriculum (England) overview</h2>
           <p class="hint">Pupils with an England year group, by national curriculum strand, in this period. ${key}</p>${table(english, true)}` : ""}`;
       })() : ""}
+`)}
+      ${pane("parent", `
+      <p class="hint">Each family can have a parent page (a private link showing progress, your note and homework) and, if you issued a pupil login, a home login link. Parent contact details stay in the teacher area.</p>
+      <p class="pill">${dueTomorrow} reminder${dueTomorrow === 1 ? "" : "s"} due tomorrow</p>
+      ${roster.length ? `<div class="pupil-grid roster-grid">${roster.map(r => `<article class="pcard parent-card" data-pk="${esc(r.key)}">
+        <h3>${esc(r.name)}${r.reminderOptIn && r.nextLessonDate === tomorrowKey() ? ` <span class="t-role">Reminder tomorrow</span>` : ""}</h3>
+        <label>Parent email <input type="email" data-parent-email value="${esc(r.parentEmail || "")}" placeholder="parent@example.com"></label>
+        <label class="check"><input type="checkbox" data-optin ${r.reminderOptIn ? "checked" : ""}> Parent requested reminders</label>
+        <div class="parent-box">
+          <p><b>👪 Parent page</b>${r.parentLink ? ` <span class="meta">· updated ${r.parentAt ? esc(day(r.parentAt)) : "—"}</span>` : ""}</p>
+          <label>Note for home, shown on the parent page
+            <textarea data-parent-note rows="2" maxlength="1000" placeholder="e.g. Great effort this week! Practise the ai words at bedtime.">${esc(r.parentNote || "")}</textarea></label>
+          ${r.parentLink ? `
+            <div class="add-row"><input type="text" readonly class="t-link" value="${esc(parentURL(r.parentLink))}" aria-label="Parent link">
+              <button class="btn small" data-parent-copy="${esc(r.key)}">📋 Copy</button>
+              <a class="btn small" href="${esc(parentURL(r.parentLink))}" target="_blank" rel="noopener">Open</a></div>
+            <div class="row"><button class="btn small" data-parent="update" data-key="${esc(r.key)}">Update now</button>
+              <button class="btn small" data-parent="new" data-key="${esc(r.key)}">Make a new link</button>
+              <button class="btn small" data-parent="off" data-key="${esc(r.key)}">Turn off</button></div>`
+          : `<button class="btn small" data-parent="make" data-key="${esc(r.key)}">Make a parent link</button>`}
+        </div>
+        <div class="parent-box">
+          <p><b>🏠 Home login</b></p>
+          <p class="hint">A parent opens ${esc(r.name)}'s personal link; ${esc(r.name)} enters the PIN. The link alone cannot change progress.</p>
+          ${r.loginCode ? `<div class="add-row"><input type="text" readonly class="t-link" value="${esc(homeLink(r.name))}" aria-label="Home login link">
+            <button class="btn small" data-home-copy="${esc(r.key)}">📋 Copy</button>
+            <button class="btn small primary" data-home-email="${esc(r.key)}">✉️ Email home login</button></div>` : `<p class="hint">Issue this pupil's login (on the Pupils part of this page) to make their home link.</p>`}
+        </div>
+        <div class="row"><button class="btn small" data-save-pupil="${esc(r.key)}">Save details</button>
+          ${r.reminderOptIn && r.parentEmail && r.nextLessonDate === tomorrowKey() ? `<button class="btn small" data-email-pupil="${esc(r.key)}">Prepare tomorrow's reminder</button>` : ""}</div>
+      </article>`).join("")}</div>` : `<div class="empty">Add pupils first.</div>`}`)}
+      ${pane("reports", `
+      <div class="row"><button class="btn primary" id="pnAll">📅 Parents' night reports (whole class)</button></div>
+      ${reportNames.length ? `<div class="t-scroll"><table class="t-table"><thead><tr><th>Pupil</th><th>Reports</th></tr></thead><tbody>
+        ${reportNames.map(name => { const r = roster.find(x => sameName(x.name, name));
+          return `<tr><td class="who">${esc(name)}</td><td><div class="row"><button class="btn small" type="button" data-report="${esc(name)}">📄 Progress report</button>
+            <button class="btn small" type="button" data-pn="${esc(name)}">📅 Parents' night report</button>
+            ${r ? `<button class="btn small" type="button" data-phonics="${esc(r.key)}">🔤 Phonics check practice</button>` : ""}</div></td></tr>`; }).join("")}
+        </tbody></table></div>` : `<div class="empty">Add pupils first: each one gets a report.</div>`}
       <h2 class="t-h2">🧹 Old records</h2>
       <p class="hint">PopSpell's privacy page promises to delete a child's records within 12 months of their last lesson.
         This checks every result ever saved in ${esc(current.name)} and lists anyone with no lessons or results for over a year.</p>
       <button class="btn" id="checkOld">Check for records over 12 months old</button>
-      <div id="oldRecords"></div>`;
+      <div id="oldRecords"></div>`)}`;
     if ($("#csv")) $("#csv").onclick = () => downloadCSV(sessions);
     body.querySelectorAll("[data-report]").forEach(b => { b.onclick = () => printReport(b.dataset.report, sessions,
       inEngland(roster.find(r => sameName(r.name, b.dataset.report))), paperEvidence); });
     $("#days").onchange = e => { days = Number(e.target.value); drawPupils(body); };
     // Each pupil's details fold away; the open ones stay open when the tab redraws
     body.querySelectorAll(".roster-more").forEach(d => d.addEventListener("toggle", () => { if (d.open) openRoster.add(d.dataset.key); else openRoster.delete(d.dataset.key); }));
+    // One part of the page at a time; switching parts doesn't reload anything
+    const showPane = key => {
+      pupilsView = key;
+      body.querySelectorAll("[data-pane]").forEach(t => t.setAttribute("aria-selected", String(t.dataset.pane === key)));
+      body.querySelectorAll(".pupil-pane").forEach(el => { el.hidden = el.id !== `pane-${key}`; });
+    };
+    body.querySelectorAll("[data-pane]").forEach(t => { t.onclick = () => showPane(t.dataset.pane); });
+    body.querySelectorAll("[data-go-pane]").forEach(t => { t.onclick = () => { showPane(t.dataset.goPane); $(`#ptab-${t.dataset.goPane}`).focus(); }; });
+    // A pupil's fields sit on their card under Pupils and under Parent page
+    const field = (key, sel) => body.querySelector(`[data-pk="${CSS.escape(key)}"] ${sel}`);
     body.querySelectorAll("[data-results]").forEach(b => { b.onclick = () => {
+      showPane("progress");
       const card = body.querySelector(`[data-results-of="${CSS.escape(b.dataset.results.trim().toLowerCase())}"]`);
       if (card) { card.scrollIntoView({ block: "start" }); card.focus({ preventScroll: true }); card.classList.add("t-flash"); setTimeout(() => card.classList.remove("t-flash"), 1600); }
     }; });
@@ -5387,17 +5439,17 @@
     body.querySelectorAll("[data-homework]").forEach((el, i) => { el.value = roster[i].homeworkList || ""; });
     body.querySelectorAll("[data-save-pupil]").forEach(b => { b.onclick = async () => {
       const pupil = roster.find(r => r.key === b.dataset.savePupil);
-      const card = b.closest(".roster-card");
-      const parentEmail = card.querySelector("[data-parent]").value.trim();
-      const reminderOptIn = card.querySelector("[data-optin]").checked;
+      const f = sel => field(pupil.key, sel);
+      const parentEmail = f("[data-parent-email]").value.trim();
+      const reminderOptIn = f("[data-optin]").checked;
       if (reminderOptIn && !parentEmail) return showError(new Error("Add a parent email before enabling reminders."));
       const details = { name: pupil.name, parentEmail, reminderOptIn,
-        nextLessonDate: card.querySelector("[data-lesson-date]").value,
-        lessonTime: card.querySelector("[data-lesson-time]").value,
-        homeworkList: card.querySelector("[data-homework]").value,
-        parentNote: card.querySelector("[data-parent-note]").value,
-        yearGroup: card.querySelector("[data-year]").value };
-      const choice = card.querySelector("[data-look]").value;
+        nextLessonDate: f("[data-lesson-date]").value,
+        lessonTime: f("[data-lesson-time]").value,
+        homeworkList: f("[data-homework]").value,
+        parentNote: f("[data-parent-note]").value,
+        yearGroup: f("[data-year]").value };
+      const choice = f("[data-look]").value;
       try {
         await cloud.savePupil(current.id, details);
         const row = lookRow(pupil), look = lookFor(choice, details.yearGroup);
@@ -5483,7 +5535,7 @@
     }; });
     body.querySelectorAll("[data-home-email]").forEach(b => { b.onclick = () => {
       const pupil = roster.find(r => r.key === b.dataset.homeEmail);
-      const to = b.closest(".roster-card").querySelector("[data-parent]").value.trim() || pupil.parentEmail || "";
+      const to = field(pupil.key, "[data-parent-email]").value.trim() || pupil.parentEmail || "";
       previewEmail(to, homeLoginEmail(pupil));
     }; });
     body.querySelectorAll("[data-parent-copy]").forEach(b => { b.onclick = async () => {
@@ -5495,7 +5547,7 @@
     body.querySelectorAll("[data-parent]").forEach(b => { b.onclick = async () => {
       const pupil = roster.find(r => r.key === b.dataset.key);
       const action = b.dataset.parent;
-      const parentNote = b.closest(".roster-card").querySelector("[data-parent-note]").value;
+      const parentNote = field(pupil.key, "[data-parent-note]").value;
       if (action === "off" && !confirm(`Turn off ${pupil.name}'s parent page? The link will stop working.`)) return;
       if (action === "new" && !confirm(`Make a new link for ${pupil.name}? The old link will stop working.`)) return;
       b.disabled = true;
