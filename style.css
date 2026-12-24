@@ -2768,3 +2768,17 @@ body.area-teacher:has(.t-app) .site-footer { display: none; }
 .look-older .play-next { box-shadow: none; border-radius: 14px; }
 .place-found { font-size: 1.4rem; margin: 4px 0 12px; }
 @media (max-width: 640px) { .play-next-go { width: 42px; height: 42px; } .play-next-text b { font-size: 1.05rem; } }
+
+/* For parents and carers: the first screen's second half, and #/parents */
+.for-parents h2 { margin: 4px 0 10px; }
+.parent-points { margin: 0 0 14px; padding-left: 1.2em; display: grid; gap: 6px; }
+.parent-nation { max-width: 320px; }
+.parent-years { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }
+.parent-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.parent-pick { display: grid; gap: 4px; align-content: start; padding: 14px; border: 2px solid var(--line); border-radius: 16px; background: var(--surface);
+  color: var(--ink); text-decoration: none; text-align: left; font: inherit; cursor: pointer; }
+.parent-pick > span { font-size: 1.8rem; }
+.parent-pick small { color: var(--muted); font-size: .9rem; }
+.parent-pick:hover, .parent-pick:focus-visible { border-color: var(--accent); }
+.grown-up-link { margin: 10px 0 0; }
+.parents-page .for-parents { box-shadow: none; padding: 0; background: none; }

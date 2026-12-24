@@ -966,6 +966,85 @@
     return place;
   }
 
+  /* ---------- For parents and carers: what PopSpell is, and where to start for their child ----------
+     On the first screen (no name saved, no class) and at #/parents. The child's school year picks the
+     places to start: online practice, the home-school packs for that year, and the exam climbs from S4
+     and Year 10. Everything listed is free and needs no sign-up. */
+  const PARENT_YEARS = {
+    scotland: ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "S1", "S2", "S3", "S4", "S5", "S6"],
+    england: ["Reception", "Year 1", "Year 2", "Year 3", "Year 4", "Year 5", "Year 6", "Year 7", "Year 8", "Year 9", "Year 10", "Year 11"]
+  };
+  const SC_HOME = { P1: "early", P2: "p2", P3: "p3", P4: "p4", P5: "p5", P6: "p6", P7: "p7", S1: "third", S2: "third", S3: "fourth", S4: "n5", S5: "higher", S6: "higher" };
+  function parentPicks(nation, year) {
+    const i = PARENT_YEARS[nation].indexOf(year);
+    const sc = nation === "scotland";
+    const packId = s => (sc ? `sc-${s}-${SC_HOME[year]}` : `en-${s}-${["reception", "y1", "y2", "y34", "y34", "y56", "y56", "ks3", "ks3", "ks3", "ks4", "ks4"][i]}`);
+    const young = sc ? i <= 3 : i <= 3, middle = sc ? i >= 4 && i <= 9 : i >= 4 && i <= 9, exam = sc ? i >= 10 : i >= 10;
+    const pick = (icon, title, text, href, action = "") => ({ icon, title, text, href, action });
+    const out = [];
+    if (young) out.push(pick("🗺️", "Pip's sound journey", "Spelling a sound at a time, in a Scottish or English accent, with Pip. Type your child's first name at the top of this page to start.", "", "name"),
+      pick("🎮", "Pip's games", "Sound Hopper, Sound Switch and Counting Canopy: sounds and early number, with glow seeds to build Pip's Forest.", "#/activity/g-hopper-short"));
+    if (middle) out.push(pick("✏️", "Spelling journey and word games", "The EA Literacy spelling stages block by block, then word games for older pupils. Type your child's first name at the top of this page to start.", "", "name"),
+      pick("🎯", "Number games", "Make the Target, fraction pairs and the number line: calculating, fractions, decimals and percentages.", "#/activity/ng-target-second"));
+    if (exam && sc) out.push(pick("📈", "SQA maths climb", "National 4 skills, National 5, Higher and Advanced Higher: a check, then always the next step, with marks like the exam.", "climb.html?course=sqa"),
+      pick("📝", "SQA English climb", "National 5, Higher and Advanced Higher English: reading, the Scottish text and the critical essay, with marked answers.", "english-climb.html?course=sqa"));
+    if (exam && !sc) out.push(pick("📈", "GCSE maths climb", "From grade 1 to grade 9: a quick check, then always the next step, with every answer set out like a mark scheme.", "climb.html"),
+      pick("📝", "GCSE English climb", "English Language and Literature, grade 1 to 9: online questions, model answers and levels to mark against.", "english-climb.html"),
+      pick("📚", "GCSE maths grade 1 to 3 course", "60 one-hour sessions for a tutor or a parent, with a pupil workbook and mock papers, to print.", "course.html"));
+    out.push(pick("🏠", "Maths home-school pack", `A parent's guide, a plan and a tracker, then a session at a time for ${esc(year)}: what to do and say, your child's sheets and the answers.`, `#/home/${packId("maths")}`),
+      pick("📖", "English home-school pack", `The same for ${sc ? "literacy and English" : "English"} in ${esc(year)}.`, `#/home/${packId("english")}`));
+    if (exam) out.push(pick("🖨️", "Exam packs to print", "A whole stage of the climb as one printable pack: a plan to tick off, every sheet in order, answers at the back.", "pack.html"));
+    return out;
+  }
+  function parentsHTML(standalone = false) {
+    return `<section class="home-section for-parents" id="forParents">
+      <p class="eyebrow">For parents and carers</p>
+      <h2>Free English and maths practice, from first sounds to exam year</h2>
+      <ul class="parent-points">
+        <li><b>Sound by sound.</b> Children hear a word, split it into its sounds and spell it, and PopSpell shows exactly which sound to practise.</li>
+        <li><b>Lessons, sheets, games and exam practice</b> for Scotland's Curriculum for Excellence and SQA courses, and England's national curriculum and GCSEs.</li>
+        <li><b>Free, with no adverts and no sign-up.</b> Without a class, your child's progress stays on your device.</li>
+      </ul>
+      <h3>Where should my child start?</h3>
+      <div class="lib-seg parent-nation" role="group" aria-label="Where you live">
+        <button type="button" data-nation="scotland" aria-pressed="true"><span>Scotland</span></button>
+        <button type="button" data-nation="england" aria-pressed="false"><span>England</span></button></div>
+      <div class="parent-years" role="group" aria-label="Your child's school year"></div>
+      <div class="parent-picks" aria-live="polite"><p class="hint">Choose your child's school year to see where to start.</p></div>
+      <p class="hint">Working above or below their year group? Choose the year that matches their work. Their tutor or teacher uses PopSpell too? Type the class code they gave you at the top of this page.${standalone ? "" : ` <a href="#/parents">Open this on its own page</a>.`}</p>
+    </section>`;
+  }
+  function wireParents(root) {
+    const box = root.querySelector("#forParents");
+    if (!box) return;
+    let nation = "scotland";
+    try { nation = localStorage.getItem("popspell-parent-nation") || "scotland"; } catch { /* default */ }
+    const draw = (year = "") => {
+      box.querySelectorAll("[data-nation]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.nation === nation)));
+      box.querySelector(".parent-years").innerHTML = PARENT_YEARS[nation].map(y => `<button type="button" class="btn small${y === year ? " primary" : ""}" data-year="${esc(y)}" aria-pressed="${y === year}">${esc(y)}</button>`).join("");
+      box.querySelector(".parent-picks").innerHTML = year ? `<div class="parent-pick-grid">${parentPicks(nation, year).map(p => p.action === "name"
+          ? `<button type="button" class="parent-pick" data-focus-name><span aria-hidden="true">${p.icon}</span><b>${esc(p.title)}</b><small>${p.text}</small></button>`
+          : `<a class="parent-pick" href="${esc(p.href)}"><span aria-hidden="true">${p.icon}</span><b>${esc(p.title)}</b><small>${p.text}</small></a>`).join("")}</div>`
+        : `<p class="hint">Choose your child's school year to see where to start.</p>`;
+      box.querySelectorAll("[data-year]").forEach(b => { b.onclick = () => draw(b.dataset.year); });
+      box.querySelectorAll("[data-focus-name]").forEach(b => { b.onclick = () => {
+        const input = document.querySelector("#homePupil input");
+        if (input) { input.scrollIntoView({ block: "center" }); input.focus(); } else location.hash = "#/";
+      }; });
+    };
+    box.querySelectorAll("[data-nation]").forEach(b => { b.onclick = () => {
+      nation = b.dataset.nation;
+      try { localStorage.setItem("popspell-parent-nation", nation); } catch { /* not remembered */ }
+      draw();
+    }; });
+    draw();
+  }
+  function showParents() {
+    document.title = `For parents · ${SITE.title}`;
+    app.innerHTML = `<section class="panel parents-page"><a class="back" href="#/">← PopSpell home</a>${parentsHTML(true)}</section>`;
+    wireParents(app);
+  }
+
   /* ---------- Little sounds ---------- */
 
   let audioCtx;
@@ -1277,6 +1356,7 @@
     else if (parts[0] === "make") { history.replaceState(null, "", "#/"); showHome(); } // locked: back to the lists
     else if (parts[0] === "sounds") showSounds();
     else if (parts[0] === "bests") showBests();
+    else if (parts[0] === "parents") showParents();
     else if (parts[0] === "award") showAward(decodeURIComponent(parts[1] || ""));
     else if (parts[0] === "forest") showForest();
     else if (parts[0] === "stories") showStories();
@@ -1662,8 +1742,10 @@
               <button class="btn" type="submit">${name ? "Join" : "Join my class"}</button>
               <span class="hint" id="joinHint">${name ? "" : "Type your first name in the box above, then your class code, then press Join my class."}</span>
             </form>` : ""}
+          ${!name && !CLASS ? `<p class="grown-up-link"><button type="button" class="linklike" id="toParents">Grown-up? See what PopSpell has for your child ↓</button></p>` : ""}
         </div>
       </section>
+      ${!name && !CLASS ? parentsHTML() : ""}
       ${!name ? "" : locked ? `<p class="hint locked-note" id="lockedNote">Your teacher chooses your work. Looking for today's work…</p>` : `
         <section class="home-section journey-section">
           <h2>${isOlder() ? "Spelling stages" : "🗺️ Pip's sound journey"}</h2>
@@ -1675,6 +1757,10 @@
           <div id="explore"></div>
         </section>`}`;
     if (name && !locked) { drawJourney(loadBests()); drawExplore(); }
+    if (!name && !CLASS) {
+      wireParents(app);
+      $("#toParents").onclick = () => $("#forParents").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
     if ($("#leaveClassHome")) {
       $("#leaveClassHome").onclick = () => {
         allowNameEntry = false;
