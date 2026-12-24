@@ -5123,7 +5123,9 @@
     return {
       teacher: shortName(current.teacherName || (me && me.name) || ""),
       days: PARENT_DAYS,
-      week: { done: thisWeek.length, questions: thisWeek.reduce((t, s) => t + (s.words || []).length, 0) },
+      week: { done: thisWeek.length, questions: thisWeek.reduce((t, s) => t + (s.words || []).length, 0),
+        days: new Set(thisWeek.map(s => new Date(s.at).toDateString())).size,
+        maths: thisWeek.filter(s => P().isMathsWork && P().isMathsWork(s.listId)).length },
       sounds: { secure: soundsAt("secure"), learning: soundsAt("learning"), practise: soundsAt("practise") },
       recent: mine.slice(-8).reverse().map(s => ({ title: s.list, at: s.at, worksheet: s.source === "worksheet",
         score: P().isAssessment(s.listId) ? "" : `${firstTime(s)} of ${(s.words || []).length} right first time` })),

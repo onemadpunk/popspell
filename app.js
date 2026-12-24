@@ -1357,6 +1357,7 @@
     else if (parts[0] === "sounds") showSounds();
     else if (parts[0] === "bests") showBests();
     else if (parts[0] === "parents") showParents();
+    else if (parts[0] === "grownup") showGrownUp();
     else if (parts[0] === "award") showAward(decodeURIComponent(parts[1] || ""));
     else if (parts[0] === "forest") showForest();
     else if (parts[0] === "stories") showStories();
@@ -1821,6 +1822,7 @@
         : `<div class="me-card quiet"><span class="me-icon" aria-hidden="true">${icon("✅")}</span><span class="me-text"><b>All caught up</b><span>No review words today</span></span></div>`}
       ${tile("#/sounds", "⭐", "My sounds", older ? `${secure} secure` : plural(secure, "star", "stars"))}
       ${tile("#/bests", "🏅", older ? "My progress" : "My bests", Object.keys(loadBests(prog).awards || {}).length ? `${plural(Object.keys(loadBests(prog).awards).length, "award", "awards")} · ${plural(week.thisWeek, "go", "goes")} this week` : `${plural(week.thisWeek, "go", "goes")} this week`)}
+      ${tile("#/grownup", "👪", "Show a grown-up", "What I've done this week")}
       ${older ? "" : tile("#/forest", "🌲", "Pip's Forest", `${FOREST.balance(forestState(prog))} glow seeds to use`)}
       ${storyActivities().length && !locked ? tile("#/stories", "📚", "My stories", `${readyStories(prog).length} ready to read`) : ""}
       ${locked || older ? "" : tile("#/activity/g-hopper-short", "🎮", "Sound Hopper", "Build Pip's bridge")}
@@ -2063,6 +2065,7 @@
           <div><b>${w.run}</b><span>${w.run === 1 ? "week" : "weeks"} in a row</span></div>
           <div><b>${daysThisWeek(b)}</b><span>${daysThisWeek(b) === 1 ? "day" : "days"} practised this week</span></div>
         </div>
+        <p class="row"><a class="btn" href="#/grownup">👪 Show a grown-up what I've done</a></p>
         ${awardsHTML()}
         <h2>My best scores</h2>
         ${scores.length ? `
@@ -2074,6 +2077,90 @@
                 <td><a class="btn small" href="${href(id)}">Beat it</a></td></tr>`).join("")}</tbody>
           </table>` : `<p>Finish a list or an activity to set your first best score.</p>`}
       </section>`;
+  }
+
+  /* ---------- Show a grown-up: what the pupil has done, for their family, with no teacher needed ----------
+     Worked out from the progress kept on this device (and brought across from other devices by the class
+     code), so it shows the same figures as My sounds and My bests. Prints on one A4 page. */
+  const MATHS_AREAS = new Set(["numeracy", "number-games", "england-maths"]);
+  function isMathsWork(id) {
+    if (LISTS[id]) return false;
+    const a = window.PopActivities && window.PopActivities.get(id);
+    return Boolean(a && (MATHS_AREAS.has(a.area) || /^g-canopy-/.test(id) || /numer|math/i.test(a.organiser || "")));
+  }
+  function showGrownUp() {
+    const name = getPupil();
+    document.title = `${name ? `${name}'s progress` : "My progress"} · ${SITE.title}`;
+    const prog = loadProgress(), b = loadBests(prog), older = isOlder();
+    const fmt = (d, opts) => new Date(`${d}T12:00:00`).toLocaleDateString("en-GB", opts);
+    // The last four weeks, Monday to Sunday: days practised and words or questions tried
+    const byWeek = daysByWeek(b);
+    const weeks = [0, 1, 2, 3].map(n => addDays(weekKey(), -7 * n)).reverse()
+      .map(k => ({ k, days: byWeek[k] || 0, goes: b.weeks[k] || 0 }));
+    const maxGoes = Math.max(1, ...weeks.map(w => w.goes));
+    // Work finished in the last fortnight, newest first, spelling and maths apart
+    const since = addDays(dayKey(), -13);
+    const recent = Object.entries(b.lists).filter(([id, s]) => s.day >= since && bestTitle(id) && !isAssessment(id))
+      .sort((x, y) => (x[1].day < y[1].day ? 1 : -1));
+    const maths = recent.filter(([id]) => isMathsWork(id)), words = recent.filter(([id]) => !isMathsWork(id));
+    const row = ([id, s]) => `<li><b>${esc(bestTitle(id))}</b> · best ${s.best} of ${s.of} right first time
+      <span class="hint">(${esc(fmt(s.day, { weekday: "short", day: "numeric", month: "short" }))})</span></li>`;
+    // Sounds, in teaching order, by how well they're known
+    const at = lv => SOUND_ORDER.filter(t => soundLevel(prog.sounds[t]) === lv);
+    const chips = (toks, kind) => toks.map(t => `<span class="chip ${kind}">${esc(label(t))}</span>`).join(" ");
+    const secure = at("secure"), learning = at("learning"), tricky = at("tricky");
+    // Where they are on the spelling journey, and what comes next
+    const next = STAGES.length ? journeyNext(prog) : null;
+    const stage = next && STAGES.find(st => st.lists.some(l => l.id === next.id));
+    const stageDone = stage ? stage.lists.filter(l => listSecure(b, l.id)).length : 0;
+    const got = b.awards || {};
+    const earned = AWARDS.filter(a => got[a.id]);
+    const due = dueItems(prog).length;
+    const nothing = !b.done && !Object.keys(b.lists).length && !Object.keys(prog.sounds).length;
+    app.innerHTML = `
+      <section class="panel grown-up-page">
+        <a class="back no-print" href="#/">← Home</a>
+        <div class="page-head">${older ? "" : pipHTML("small", "hop", "", "celebrate")}<h1>${name ? `${esc(name)}'s progress` : "My progress"}</h1></div>
+        <p class="meta">For a grown-up at home · ${esc(fmt(dayKey(), { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</p>
+        ${nothing ? `<p>Nothing finished yet on this device. Once ${name ? esc(name) : "your child"} finishes a list, an activity or a game, it shows here.</p>` : `
+        <div class="bests-stats">
+          <div><b>${daysThisWeek(b)}</b><span>${daysThisWeek(b) === 1 ? "day" : "days"} practised this week</span></div>
+          <div><b>${b.weeks[weekKey()] || 0}</b><span>words and questions tried this week</span></div>
+          <div><b>${b.done || 0}</b><span>${b.done === 1 ? "piece of work" : "pieces of work"} finished altogether</span></div>
+          <div><b>${secure.length}</b><span>${secure.length === 1 ? "sound" : "sounds"} known well ⭐</span></div>
+        </div>
+        <h2>The last four weeks</h2>
+        <div class="gu-weeks">${weeks.map(w => `<div class="gu-week"><span class="gu-bar"><i style="height:${Math.round((w.goes / maxGoes) * 100)}%"></i></span>
+          <b>${plural(w.days, "day", "days")}</b><small>${w.goes} tried</small><small>w/c ${esc(fmt(w.k, { day: "numeric", month: "short" }))}</small></div>`).join("")}</div>
+        <div class="gu-cols">
+          <div>
+            <h2>Spelling and reading</h2>
+            ${next ? `<p>Working on <b>${esc(next.title)}</b>${stage ? ` in ${esc(stage.stage.replace(/\s*\(.*\)$/, ""))} (${stageDone} of ${stage.lists.length} lists secure)` : ""}.</p>`
+              : STAGES.length ? `<p>Has finished the whole sound journey. 🎉</p>` : ""}
+            ${due ? `<p>🔁 ${plural(due, "word", "words")} from before ${due === 1 ? "is" : "are"} due for practice again today.</p>` : ""}
+            ${words.length ? `<ul class="parent-list">${words.slice(0, 6).map(row).join("")}</ul>` : `<p class="hint">No spelling or reading finished in the last two weeks.</p>`}
+          </div>
+          <div>
+            <h2>Maths</h2>
+            ${maths.length ? `<ul class="parent-list">${maths.slice(0, 6).map(row).join("")}</ul>` : `<p class="hint">No maths finished in the last two weeks.</p>`}
+          </div>
+        </div>
+        ${tricky.length ? `<h2>🔶 Sounds to practise together</h2><p>${chips(tricky.slice(0, 24), "practise")}</p>` : ""}
+        ${learning.length ? `<h3>🌱 Getting there</h3><p>${chips(learning.slice(0, 30), "learn")}</p>` : ""}
+        ${secure.length ? `<h3>⭐ Known well</h3><p>${chips(secure.slice(0, 40), "good")}</p>` : ""}
+        ${earned.length ? `<h2>🏅 Awards</h2><p>${earned.map(a => `${a.icon} ${esc(a.title(older))}`).join(" · ")}</p>` : ""}`}
+        <h2>How to help at home</h2>
+        <ul class="parent-list gu-help">
+          <li><b>Little and often:</b> ten minutes on most days helps more than an hour once a week. Press <b>Play next</b> on the home page and PopSpell picks the most useful thing.</li>
+          <li><b>Say the sounds, not the letter names:</b> "c-a-t", not "see-ay-tee". To spell a word, say it, count its sounds on your fingers, then write each sound.</li>
+          <li><b>For maths:</b> count, share and measure real things together (stairs, coins, pizza slices) and ask "how did you work that out?"</li>
+          <li><b>Praise the effort.</b> A mistake shows which sound or step to practise next.</li>
+        </ul>
+        <p class="hint">This comes from PopSpell work on this device${CLASS ? " and any saved with the class code" : ""}. It isn't a school report or a curriculum level: a sound counts as known well once it's been spelled right first time at least four times, on two different days, and the last three times in a row.</p>
+        <div class="row center no-print"><button class="btn primary" type="button" id="printGrownUp">🖨️ Print this page</button>
+          <a class="btn" href="#/bests">${older ? "My progress" : "My bests"}</a></div>
+      </section>`;
+    $("#printGrownUp").onclick = () => window.print();
   }
 
   /* ---------- Counting Canopy: collect glow seeds and build Pip's Forest ---------- */
@@ -5211,7 +5298,7 @@
 
   // What the teacher pages (teacher.js) need from here
   window.PopSpell = {
-    LISTS, STAGES, EXTRA_STAGES, esc, label, plural, analyse, wordHTML, parseWords, resolveAssigned, CHECKS, checkKind, checkGaps, isAssessment, QUEST,
+    LISTS, STAGES, EXTRA_STAGES, esc, label, plural, analyse, wordHTML, parseWords, resolveAssigned, CHECKS, checkKind, checkGaps, isAssessment, isMathsWork, QUEST,
     get teacher() { return TEACHER; }
   };
 

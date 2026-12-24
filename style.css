@@ -2782,3 +2782,38 @@ body.area-teacher:has(.t-app) .site-footer { display: none; }
 .parent-pick:hover, .parent-pick:focus-visible { border-color: var(--accent); }
 .grown-up-link { margin: 10px 0 0; }
 .parents-page .for-parents { box-shadow: none; padding: 0; background: none; }
+
+/* Show a grown-up (#/grownup): the pupil's progress for their family, one A4 page when printed */
+.grown-up-page .chip { margin: 0 4px 6px 0; font-size: 1.1rem; }
+.grown-up-page .chip.practise { border-color: #f59e0b; color: #92400e; background: #fff6df; }
+.grown-up-page .chip.learn { border-color: var(--primary); color: var(--primary); }
+.grown-up-page .chip.good { border-color: var(--good); color: var(--good); background: var(--good-soft); }
+.gu-weeks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; max-width: 560px; }
+.gu-week { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; }
+.gu-week small { color: var(--muted, #555); font-size: .85rem; }
+.gu-bar { display: flex; align-items: flex-end; width: 44px; height: 70px; background: var(--primary-soft); border-radius: 10px; overflow: hidden; }
+.gu-bar i { display: block; width: 100%; min-height: 4px; background: var(--primary); }
+.gu-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 28px; }
+@media print {
+  body:has(.grown-up-page) footer { display: none !important; }
+  .grown-up-page { box-shadow: none; border: 0; padding: 0; margin: 0; max-width: none; font-size: 10pt; line-height: 1.3; }
+  .grown-up-page .page-head { margin: 0; }
+  .grown-up-page .meta { margin: 0 0 4px; }
+  .grown-up-page .bests-stats b { font-size: 16pt; }
+  .grown-up-page .bests-stats span { font-size: 9pt; }
+  .gu-cols li:nth-child(n+5) { display: none; }
+  .grown-up-page .parent-list li { margin-bottom: 2px; }
+  .gu-week small { font-size: 8pt; }
+  .grown-up-page h1 { font-size: 20pt; margin: 0; }
+  .grown-up-page h2 { font-size: 13pt; margin: 10px 0 4px; }
+  .grown-up-page h3 { font-size: 11pt; margin: 6px 0 2px; }
+  .grown-up-page p, .grown-up-page li { margin: 2px 0; }
+  .grown-up-page .pip { width: 44px; height: 44px; }
+  .grown-up-page .bests-stats { margin: 6px 0; gap: 6px; }
+  .grown-up-page .bests-stats div { padding: 6px; border: 1px solid #ccd; }
+  .grown-up-page .chip { font-size: 9pt; margin: 0 2px 2px 0; padding: 0 6px; min-width: 2em; border-width: 1.5px; }
+  .gu-bar { height: 30px; width: 34px; border: 1px solid #ccd; }
+  .gu-bar i, .grown-up-page .chip, .grown-up-page .bests-stats div { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .gu-cols { grid-template-columns: 1fr 1fr; }
+}
+.grown-up-page li .hint { font-size: .9em; }
