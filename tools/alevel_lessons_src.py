@@ -341,7 +341,7 @@ lessons.append(dict(common, **{"id": "lesson-alevel-maths-my-next-step", "title"
     "criteria": ["I can open the climb page and follow My next step.", "I read the marking after every question, even when I was right.", "I can mark my own working one bullet a step.", "I know when a topic is secure and when to move on."],
     "steps": {"start": "Ask: when you study on your own, how do you decide what to do next?",
               "teach": "Open popspell.com/climb.html?course=alevel together. Show My next step: it starts with the stage check, then picks the first topic that needs work, in the climb's order, and suggests a mini paper when a stage is nearly done. Explain that progress stays on this device only.",
-              "practise": "The \"A level maths climb: my route through Years 12 and 13\" sheet: fill in the board, exam centre and target together, then do one practice set on the climb page.",
+              "practise": "The \"A level maths climb: my route through Years 12 and 13\" sheet: fill in the exam board, exam centre and target together, then do one practice set on the climb page.",
               "check": "Ask them to show you their next step on the climb page and explain why that topic comes next."},
     "use": ["y12-check", "y13-check"], "home": "Three or four sessions a week on the climb page, about an hour each, with a notebook for working.",
     "vocab": "self-guided, marking, secure, stage, next step",

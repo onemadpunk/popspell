@@ -78,7 +78,7 @@ T = {
   "We are learning to plan the literature coursework: choosing two texts, framing a question, finding sources and drafting.",
   ["I can choose two texts with a real connection.", "I can frame a focused, comparative question.", "I can plan sources, a draft and a timeline."],
   "Compare three coursework questions. Which is focused, comparative and arguable?",
-  "Good coursework starts with a good question. Choose texts that share a theme but differ, plan three lines of argument across both, and keep a bibliography from day one. Check the board's rules on length and feedback.",
+  "Good coursework starts with a good question. Choose texts that share a theme but differ, plan three lines of argument across both, and keep a bibliography from day one. Check the exam board's rules on length and feedback.",
   "Ask them to improve a weak coursework question.",
   "Start a reading log for possible coursework texts.",
   "non-exam assessment, comparative, bibliography, plagiarism, draft",
