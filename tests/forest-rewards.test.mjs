@@ -30,3 +30,20 @@ test("progress from two devices merges runs and unlocked forest items", () => {
   assert.equal(forest.balance(merged), 6);
   assert.deepEqual(plain(forest.merge(merged, merged)), plain(merged));
 });
+
+test("finished work adds seeds to one entry a day, capped at 20, and the next goal is the cheapest not built", () => {
+  let state = forest.addSeeds(null, "work-20261224", 2);
+  state = forest.addSeeds(state, "work-20261224", 3);
+  assert.equal(forest.earned(state), 5);
+  for (let i = 0; i < 10; i++) state = forest.addSeeds(state, "work-20261224", 3);
+  assert.equal(forest.earned(state), 20);
+  assert.equal(forest.earned(forest.addSeeds(state, "bad key!", 3)), 20);
+  assert.equal(forest.earned(forest.addSeeds(state, "work-20261225", 0)), 20);
+  const costs = forest.ITEMS.map(i => i.cost);
+  assert.deepEqual(plain(costs), plain([...costs].sort((a, b) => a - b)));
+  assert.equal(forest.nextGoal(null).item.id, "lantern");
+  assert.equal(forest.nextGoal(null).need, 4);
+  const built = forest.unlock(state, "lantern");
+  assert.equal(forest.nextGoal(built).item.id, "birdbox");
+  assert.equal(forest.nextGoal(built).need, 0);
+});

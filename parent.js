@@ -37,6 +37,9 @@
 
         ${p.note ? `<div class="parent-note"><b>💬 A note from ${esc(s.teacher || "the tutor")}</b><p>${esc(p.note)}</p></div>` : ""}
 
+        ${week.done ? `<p class="parent-week">📅 This week ${esc(name)} practised on ${week.days ? `${week.days} ${week.days === 1 ? "day" : "days"}` : "some days"} and finished ${week.done} ${week.done === 1 ? "piece" : "pieces"} of work${
+          week.maths != null ? `: ${week.maths} in maths and ${week.done - week.maths} in spelling, reading and English` : ""}.</p>`
+          : `<p class="parent-week">📅 Nothing finished on PopSpell yet this week. Ten minutes on most days makes a real difference.</p>`}
         <div class="bests-stats">
           <div><b>${week.done}</b><span>${week.done === 1 ? "piece of work" : "pieces of work"} this week</span></div>
           <div><b>${week.questions}</b><span>words and questions this week</span></div>

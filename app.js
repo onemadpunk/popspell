@@ -627,7 +627,12 @@
     union(ab.weeks, bb.weeks).forEach(k => { weeks[k] = Math.max(ab.weeks[k] || 0, bb.weeks[k] || 0); });
     const lists = {};
     union(ab.lists, bb.lists).forEach(k => { lists[k] = pick(ab.lists[k], bb.lists[k], (x, y) => x.best >= y.best); });
-    return { words, sounds, bests: { weeks, lists, forest: FOREST.merge(ab.forest, bb.forest) } };
+    const awards = {};
+    union(ab.awards, bb.awards).forEach(k => { const x = (ab.awards || {})[k], y = (bb.awards || {})[k]; awards[k] = !x ? y : !y ? x : x < y ? x : y; });
+    const days = [...new Set((ab.days || []).concat(bb.days || []))].sort().slice(-120);
+    return { words, sounds, bests: { weeks, lists, forest: FOREST.merge(ab.forest, bb.forest),
+      done: Math.max(ab.done || 0, bb.done || 0), days, awards,
+      place: ((ab.place || {}).day || "") >= ((bb.place || {}).day || "") ? ab.place || bb.place || {} : bb.place } };
   }
 
   // Fetches the class's copy, merges it with this device's, and saves both. Resolves true if this
@@ -789,6 +794,315 @@
       <a class="linklike" href="#/bests">See my bests</a>
     </div>` : "";
 
+  /* ---------- Rewards for all finished work: glow seeds, practice days and awards ---------- */
+
+  // Kept with the pupil's bests: how many pieces of work they have finished, the days they practised
+  // (the last 120) and each award with the day it was earned. Practice and placement checks earn nothing;
+  // Counting Canopy and Sound Hopper pay their own seeds as the game goes.
+  const AWARDS = [
+    ...[1, 10, 25, 50, 100, 200].map(n => ({ id: `done-${n}`, icon: n === 1 ? "🌱" : "🏆", group: "done", n,
+      title: () => (n === 1 ? "First piece of work" : `${n} pieces of work`),
+      why: () => (n === 1 ? "for finishing a first piece of work on PopSpell" : `for finishing ${n} lists, activities and games`),
+      test: (p, b) => (b.done || 0) >= n })),
+    ...[5, 10, 20, 40].map(n => ({ id: `stars-${n}`, icon: "⭐", group: "stars", n,
+      title: older => (older ? `${n} secure sounds` : `${n} sound stars`),
+      why: () => `for spelling ${n} sounds right, again and again, on different days`,
+      test: p => secureSounds(p).size >= n })),
+    ...[2, 4, 8].map(n => ({ id: `weeks-${n}`, icon: "🔥", group: "weeks", n,
+      title: () => `${n} weeks in a row`, why: () => `for practising every week for ${n} weeks`,
+      test: (p, b) => bestRun(b) >= n })),
+    ...[3, 5].map(n => ({ id: `days-${n}`, icon: "📅", group: "days", n,
+      title: () => `${n === 3 ? "Three" : "Five"}-day week`, why: () => `for practising on ${n === 3 ? "three" : "five"} different days in one week`,
+      test: (p, b) => maxDaysInWeek(b) >= n }))
+  ];
+  const awardById = id => AWARDS.find(a => a.id === id) || null;
+  function bestRun(b) {
+    let best = 0, run = 0, prev = null;
+    Object.keys(b.weeks || {}).sort().forEach(k => {
+      run = prev && addDays(prev, 7) === k ? run + 1 : 1;
+      prev = k; best = Math.max(best, run);
+    });
+    return best;
+  }
+  function daysByWeek(b) {
+    const weeks = {};
+    (b.days || []).forEach(d => { const k = weekKey(new Date(`${d}T12:00:00`)); weeks[k] = (weeks[k] || 0) + 1; });
+    return weeks;
+  }
+  const maxDaysInWeek = b => Math.max(0, ...Object.values(daysByWeek(b)));
+  const daysThisWeek = b => daysByWeek(b)[weekKey()] || 0;
+  // Records any award now earned, with today's date, and returns the new ones
+  function newAwards(prog) {
+    const b = loadBests(prog);
+    b.awards = Object.assign({}, b.awards);
+    const fresh = AWARDS.filter(a => !b.awards[a.id] && a.test(prog, b));
+    fresh.forEach(a => { b.awards[a.id] = dayKey(); });
+    prog.bests = b;
+    return fresh;
+  }
+  // After a finished list, activity or game: one glow seed for finishing, one for 8 in 10 right first time,
+  // one for a new personal best
+  function rewardWork(s, firstGo, total, bestNotes) {
+    if (s.preview || TRIAL_MODE || !s.results.length || isAssessment(s.list && s.list.id)) return null;
+    // Counting Canopy and Sound Hopper pay their own seeds as the game goes
+    const canopy = /^g-(canopy|hopper)-/.test(String((s.activity && s.activity.id) || ""));
+    const newBest = bestNotes.some(n => /^New personal best/.test(n.text));
+    const prog = loadProgress();
+    const b = loadBests(prog);
+    b.done = (b.done || 0) + 1;
+    b.days = [...new Set((b.days || []).concat(dayKey()))].sort().slice(-120);
+    const seeds = canopy ? 0 : 1 + (total && firstGo / total >= 0.8 ? 1 : 0) + (newBest ? 1 : 0);
+    if (seeds) b.forest = FOREST.addSeeds(b.forest, `work-${dayKey().replace(/-/g, "")}`, seeds);
+    prog.bests = b;
+    const awards = newAwards(prog);
+    saveProgress(prog);
+    return { seeds, awards, days: daysThisWeek(prog.bests), goal: FOREST.nextGoal(prog.bests.forest) };
+  }
+  function rewardHTML(r) {
+    if (!r) return "";
+    const older = isOlder();
+    const seedLine = !older && r.seeds ? `<p class="reward-seeds">✨ <b>+${r.seeds} glow ${r.seeds === 1 ? "seed" : "seeds"}</b> for Pip's Forest${
+      r.goal ? (r.goal.need ? ` · ${r.goal.need} more to build the ${esc(r.goal.item.name.toLowerCase())}` : ` · you can build the ${esc(r.goal.item.name.toLowerCase())} now!`) : ""}
+      <a class="linklike" href="#/forest">Visit my forest</a></p>` : "";
+    const dayLine = r.days >= 2 ? `<p class="reward-days">📅 You've practised on ${r.days} days this week.</p>` : "";
+    const awardLines = r.awards.map(a => `<p class="reward-award">${a.icon} <b>New award: ${esc(a.title(older))}!</b>
+      <a class="linklike" href="#/award/${a.id}">See my certificate</a></p>`).join("");
+    return seedLine || dayLine || awardLines ? `<div class="rewards${awardLines ? " pop" : ""}">${awardLines}${seedLine}${dayLine}</div>` : "";
+  }
+  // My bests: the awards earned, and the next one in each kind to aim for
+  function awardsHTML(prog = loadProgress()) {
+    const b = loadBests(prog), older = isOlder(), got = b.awards || {};
+    const earned = AWARDS.filter(a => got[a.id]);
+    const next = [...new Set(AWARDS.map(a => a.group))].map(g => AWARDS.find(a => a.group === g && !got[a.id])).filter(Boolean);
+    const date = d => new Date(`${d}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    return `<h2>My awards</h2>
+      ${earned.length ? `<div class="award-grid">${earned.map(a => `<a class="award-card" href="#/award/${a.id}">
+          <span class="award-icon" aria-hidden="true">${a.icon}</span><b>${esc(a.title(older))}</b><small>${esc(date(got[a.id]))} · certificate</small></a>`).join("")}</div>`
+        : `<p>Finish a list, an activity or a game to earn your first award.</p>`}
+      ${next.length ? `<h3 class="award-next-head">Up next</h3><div class="award-grid next">${next.map(a => `<div class="award-card locked">
+          <span class="award-icon" aria-hidden="true">${a.icon}</span><b>${esc(a.title(older))}</b><small>${esc(a.why(older))}</small></div>`).join("")}</div>` : ""}`;
+  }
+  // A certificate to print: A4 landscape, with the pupil's name, the award and the day it was earned
+  function showAward(id) {
+    const a = awardById(id), b = loadBests(), day = (b.awards || {})[id], name = getPupil();
+    if (!a || !day || !name) { history.replaceState(null, "", "#/bests"); return showBests(); }
+    const older = isOlder();
+    document.title = `${a.title(older)} · ${SITE.title}`;
+    app.innerHTML = `<section class="panel award-page">
+        <a class="back no-print" href="#/bests">← My bests</a>
+        <div class="certificate${older ? " plain" : ""}">
+          <img class="cert-logo" src="assets/brand/wordmark.png" alt="PopSpell" width="200" height="80">
+          <p class="cert-small">This certificate is awarded to</p>
+          <p class="cert-name">${esc(name)}</p>
+          <p class="cert-icon" aria-hidden="true">${a.icon}</p>
+          <p class="cert-title">${esc(a.title(older))}</p>
+          <p class="cert-why">${esc(a.why(older))}</p>
+          <p class="cert-date">${esc(new Date(`${day}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }))}</p>
+          ${older ? "" : `<img class="cert-pip" src="assets/brand/pip-celebrate-small.webp" alt="" width="110" height="110">`}
+        </div>
+        <div class="row center no-print"><button class="btn primary" type="button" id="printCert">🖨️ Print my certificate</button>
+          <a class="btn" href="#/bests">Back to my bests</a></div>
+      </section>`;
+    $("#printCert").onclick = () => window.print();
+  }
+
+  /* ---------- Play next: one button that picks the most useful next piece of work ----------
+     In order: work the teacher set that the pupil hasn't finished today, review words that are due, then
+     the next list on the sound journey from the pupil's starting place (their starting check, or the first
+     list): the first one not yet done with 8 in 10 right first time, so a list comes back until it's secure.
+     With a class that shows only set work, only set work and review words are offered. */
+  const MASTERED = 0.8;
+  const journeyIds = () => STAGES.flatMap(st => st.lists.map(l => l.id));
+  const listSecure = (b, id) => { const s = b.lists[id]; return Boolean(s && s.of && s.best / s.of >= MASTERED); };
+  function journeyNext(prog = loadProgress()) {
+    const b = loadBests(prog), ids = journeyIds();
+    const from = Math.max(0, ids.indexOf((b.place || {}).spelling));
+    const id = ids.slice(from).find(x => LISTS[x] && !listSecure(b, x));
+    return id ? LISTS[id] : null;
+  }
+  const stageOf = id => (STAGES.find(st => st.lists.some(l => l.id === id)) || {}).stage || "";
+  function playNextHTML(prog, due, locked) {
+    const card = (href, title, detail, extra = "") => `<a class="play-next${extra}" href="${href}" id="playNext">
+      <span class="play-next-go" aria-hidden="true">▶</span><span class="play-next-text"><small>Play next</small><b>${esc(title)}</b><span>${esc(detail)}</span></span></a>`;
+    if (due) return card("#/review", "Practise again", `${plural(due, "word", "words")} from before, so they stick`);
+    if (locked || !STAGES.length) return "";
+    const b = loadBests(prog);
+    const started = Object.keys(b.lists).some(id => LISTS[id]) || (b.place && b.place.spelling);
+    if (!started) return `<div class="play-next start" id="playNext"><span class="play-next-go" aria-hidden="true">▶</span>
+        <span class="play-next-text"><small>New here?</small><b>Find my starting place</b><span>A few words to spell, so PopSpell knows where to start</span></span>
+        <span class="play-next-acts"><a class="btn primary" href="#/check/spelling">Find my place</a>
+          <a class="btn" href="#/list/${encodeURIComponent(journeyIds()[0])}">Start at the beginning</a></span></div>`;
+    const next = journeyNext(prog);
+    if (!next) return card("#/sounds", "You've done the whole journey!", "Keep your sounds sharp: practise any list again");
+    const s = b.lists[next.id];
+    return card(`#/list/${encodeURIComponent(next.id)}`, next.title,
+      s ? `Have another go: beat your best of ${s.best} out of ${s.of}` : stageOf(next.id).replace(/\s*\(.*\)$/, ""));
+  }
+  // Once the work the teacher set has arrived: the first piece not finished today becomes Play next
+  function playNextAssigned(lists) {
+    const box = $("#playNext");
+    if (!box || !lists.length) return;
+    const b = loadBests(), today = dayKey();
+    const idOf = l => decodeURIComponent(String(l.href).split("/").pop() || "");
+    const next = lists.find(l => !(b.lists[idOf(l)] && b.lists[idOf(l)].day === today)) || null;
+    if (!next || /review/.test(box.getAttribute("href") || "")) return;
+    const card = document.createElement("a");
+    card.className = "play-next set"; card.id = "playNext"; card.href = next.href;
+    card.innerHTML = `<span class="play-next-go" aria-hidden="true">▶</span><span class="play-next-text"><small>Play next · set by your teacher</small><b>${esc(next.title)}</b><span>${plural(lists.length, "piece", "pieces")} of work set for you</span></span>`;
+    box.replaceWith(card);
+  }
+  /* ---------- My maths: the numeracy activities as a journey, Early to Second level (Third for the older look) ----------
+     In teaching order: level by level, and in each level in the order the Library lists them (number first,
+     then money, time, measure, shape and data). It starts where the numbers starting check put the pupil, or
+     at the beginning, and "Next in maths" is the first activity from there not yet done with 8 in 10 right
+     first time, so an activity comes back until it's secure. */
+  const MATHS_LEVEL_NAMES = ["Early", "First", "Second", "Third"];
+  function mathsJourney() {
+    const area = window.PopActivities && window.PopActivities.AREAS.find(a => a.id === "numeracy");
+    const levels = MATHS_LEVEL_NAMES.slice(0, isOlder() ? 4 : 3);
+    return area ? levels.flatMap(lv => area.activities.filter(a => a.level === lv)) : [];
+  }
+  function mathsNext(prog = loadProgress()) {
+    const b = loadBests(prog), all = mathsJourney();
+    const from = Math.max(0, all.findIndex(a => a.id === (b.place || {}).numbers));
+    return all.slice(from).find(a => !listSecure(b, a.id)) || null;
+  }
+  const mathsStarted = b => mathsJourney().some(a => b.lists[a.id]) || Boolean((b.place || {}).numbers);
+  // Curriculum for Excellence levels, with the school years they usually cover in Scotland and England
+  const MATHS_YEARS = { Early: "P1 · Reception", First: "P2–P4 · Years 1–3", Second: "P5–P7 · Years 4–6", Third: "S1–S3 · Years 7–9" };
+  const levelLabel = lv => `${lv} level`;
+  let mathsLevel = null;
+  function showMaths() {
+    const name = getPupil(), all = mathsJourney();
+    document.title = `${name ? `${name}'s maths` : "My maths"} · ${SITE.title}`;
+    if (!all.length) { history.replaceState(null, "", "#/"); return showHome(); }
+    const prog = loadProgress(), b = loadBests(prog), older = isOlder();
+    const next = mathsNext(prog), started = mathsStarted(b);
+    const levels = MATHS_LEVEL_NAMES.filter(lv => all.some(a => a.level === lv));
+    if (!levels.includes(mathsLevel)) mathsLevel = (next || all[all.length - 1]).level;
+    const card = !started ? `<div class="play-next start"><span class="play-next-go" aria-hidden="true">▶</span>
+        <span class="play-next-text"><small>New to maths here?</small><b>Find my maths starting place</b><span>A few questions, so PopSpell knows where to start</span></span>
+        <span class="play-next-acts"><a class="btn primary" href="#/check/numbers">Find my place</a>
+          <a class="btn" href="#/activity/${encodeURIComponent(all[0].id)}">Start at the beginning</a></span></div>`
+      : next ? `<a class="play-next" href="#/activity/${encodeURIComponent(next.id)}"><span class="play-next-go" aria-hidden="true">▶</span>
+        <span class="play-next-text"><small>Next in maths</small><b>${esc(next.title)}</b><span>${b.lists[next.id]
+          ? `Have another go: beat your best of ${b.lists[next.id].best} out of ${b.lists[next.id].of}` : `${esc(levelLabel(next.level))} (${esc(MATHS_YEARS[next.level])})`}</span></span></a>`
+      : `<p class="place-found">⭐ You've made every maths activity here secure. Brilliant! Pick any one to keep it sharp.</p>`;
+    app.innerHTML = `
+      <section class="panel maths-page">
+        <a class="back" href="#/">← Home</a>
+        <div class="maths-top"><div class="page-head">${older ? "" : pipHTML("small", "hop", "", "think")}<h1>${name ? `${esc(name)}'s maths` : "My maths"}</h1></div>
+        ${card}</div>
+        <div class="block-tabs maths-tabs" role="group" aria-label="Level">${levels.map(lv => {
+          const of = all.filter(a => a.level === lv), done = of.filter(a => listSecure(b, a.id)).length;
+          return `<button type="button" class="block-tab${lv === mathsLevel ? " open" : ""}${done === of.length ? " done" : ""}" data-level="${lv}" aria-pressed="${lv === mathsLevel}">
+            <b>${esc(levelLabel(lv))}</b> <small>${esc(MATHS_YEARS[lv])} · ${done} of ${of.length} ⭐</small></button>`;
+        }).join("")}</div>
+        <div class="maths-grid">${all.filter(a => a.level === mathsLevel).map(a => {
+          const s = b.lists[a.id], secure = listSecure(b, a.id);
+          return `<a class="maths-card${secure ? " secure" : s ? " tried" : ""}${next && next.id === a.id ? " next" : ""}" href="#/activity/${encodeURIComponent(a.id)}">
+            <span class="mc-icon" aria-hidden="true">${secure ? "⭐" : esc(a.icon || "🔢")}</span><span class="mc-title">${esc(a.title)}</span>
+            <small>${s ? `Best ${s.best} of ${s.of}` : next && next.id === a.id ? "Next" : ""}</small></a>`;
+        }).join("")}</div>
+        <p class="hint">An activity gets its ⭐ once you get 8 in 10 right first time.${older ? "" : ` Or play <a href="#/activity/g-canopy-run">Counting Canopy</a> with Pip.`}</p>
+      </section>`;
+    app.querySelectorAll("[data-level]").forEach(btn => { btn.onclick = () => { mathsLevel = btn.dataset.level; showMaths(); }; });
+  }
+
+  // Where a starting check put the pupil: the first list (or number activity) with a gap, in teaching order
+  function savePlace(kind, results) {
+    const gaps = checkGaps(results.map(r => ({ from: r.item.from, correct: r.correct })));
+    const order = kind === "spelling" ? journeyIds() : numberOrder().map(a => a.id);
+    const asked = results.map(r => r.item.from).filter(Boolean);
+    // No gap: start after the last thing it asked about
+    const place = gaps[0] || order[Math.min(order.length - 1, Math.max(...asked.map(id => order.indexOf(id)), 0) + 1)] || "";
+    if (!place) return "";
+    const prog = loadProgress(), b = loadBests(prog);
+    b.place = Object.assign({}, b.place, { [kind]: place, day: dayKey() });
+    prog.bests = b;
+    saveProgress(prog);
+    return place;
+  }
+
+  /* ---------- For parents and carers: what PopSpell is, and where to start for their child ----------
+     On the first screen (no name saved, no class) and at #/parents. The child's school year picks the
+     places to start: online practice, the home-school packs for that year, and the exam climbs from S4
+     and Year 10. Everything listed is free and needs no sign-up. */
+  const PARENT_YEARS = {
+    scotland: ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "S1", "S2", "S3", "S4", "S5", "S6"],
+    england: ["Reception", "Year 1", "Year 2", "Year 3", "Year 4", "Year 5", "Year 6", "Year 7", "Year 8", "Year 9", "Year 10", "Year 11"]
+  };
+  const SC_HOME = { P1: "early", P2: "p2", P3: "p3", P4: "p4", P5: "p5", P6: "p6", P7: "p7", S1: "third", S2: "third", S3: "fourth", S4: "n5", S5: "higher", S6: "higher" };
+  function parentPicks(nation, year) {
+    const i = PARENT_YEARS[nation].indexOf(year);
+    const sc = nation === "scotland";
+    const packId = s => (sc ? `sc-${s}-${SC_HOME[year]}` : `en-${s}-${["reception", "y1", "y2", "y34", "y34", "y56", "y56", "ks3", "ks3", "ks3", "ks4", "ks4"][i]}`);
+    const young = sc ? i <= 3 : i <= 3, middle = sc ? i >= 4 && i <= 9 : i >= 4 && i <= 9, exam = sc ? i >= 10 : i >= 10;
+    const pick = (icon, title, text, href, action = "") => ({ icon, title, text, href, action });
+    const out = [];
+    if (young) out.push(pick("🗺️", "Pip's sound journey", "Spelling a sound at a time, in a Scottish or English accent, with Pip. Type your child's first name at the top of this page to start.", "", "name"),
+      pick("🎮", "Pip's games", "Sound Hopper, Sound Switch and Counting Canopy: sounds and early number, with glow seeds to build Pip's Forest.", "#/activity/g-hopper-short"));
+    if (middle) out.push(pick("✏️", "Spelling journey and word games", "The EA Literacy spelling stages block by block, then word games for older pupils. Type your child's first name at the top of this page to start.", "", "name"),
+      pick("🎯", "Number games", "Make the Target, fraction pairs and the number line: calculating, fractions, decimals and percentages.", "#/activity/ng-target-second"));
+    if (exam && sc) out.push(pick("📈", "SQA maths climb", "National 4 skills, National 5, Higher and Advanced Higher: a check, then always the next step, with marks like the exam.", "climb.html?course=sqa"),
+      pick("📝", "SQA English climb", "National 5, Higher and Advanced Higher English: reading, the Scottish text and the critical essay, with marked answers.", "english-climb.html?course=sqa"));
+    if (exam && !sc) out.push(pick("📈", "GCSE maths climb", "From grade 1 to grade 9: a quick check, then always the next step, with every answer set out like a mark scheme.", "climb.html"),
+      pick("📝", "GCSE English climb", "English Language and Literature, grade 1 to 9: online questions, model answers and levels to mark against.", "english-climb.html"),
+      pick("📚", "GCSE maths grade 1 to 3 course", "60 one-hour sessions for a tutor or a parent, with a pupil workbook and mock papers, to print.", "course.html"));
+    out.push(pick("🏠", "Maths home-school pack", `A parent's guide, a plan and a tracker, then a session at a time for ${esc(year)}: what to do and say, your child's sheets and the answers.`, `#/home/${packId("maths")}`),
+      pick("📖", "English home-school pack", `The same for ${sc ? "literacy and English" : "English"} in ${esc(year)}.`, `#/home/${packId("english")}`));
+    if (exam) out.push(pick("🖨️", "Exam packs to print", "A whole stage of the climb as one printable pack: a plan to tick off, every sheet in order, answers at the back.", "pack.html"));
+    return out;
+  }
+  function parentsHTML(standalone = false) {
+    return `<section class="home-section for-parents" id="forParents">
+      <p class="eyebrow">For parents and carers</p>
+      <h2>Free English and maths practice, from first sounds to exam year</h2>
+      <ul class="parent-points">
+        <li><b>Sound by sound.</b> Children hear a word, split it into its sounds and spell it, and PopSpell shows exactly which sound to practise.</li>
+        <li><b>Lessons, sheets, games and exam practice</b> for Scotland's Curriculum for Excellence and SQA courses, and England's national curriculum and GCSEs.</li>
+        <li><b>Free, with no adverts and no sign-up.</b> Without a class, your child's progress stays on your device.</li>
+      </ul>
+      <h3>Where should my child start?</h3>
+      <div class="lib-seg parent-nation" role="group" aria-label="Where you live">
+        <button type="button" data-nation="scotland" aria-pressed="true"><span>Scotland</span></button>
+        <button type="button" data-nation="england" aria-pressed="false"><span>England</span></button></div>
+      <div class="parent-years" role="group" aria-label="Your child's school year"></div>
+      <div class="parent-picks" aria-live="polite"><p class="hint">Choose your child's school year to see where to start.</p></div>
+      <p class="hint">Working above or below their year group? Choose the year that matches their work. Their tutor or teacher uses PopSpell too? Type the class code they gave you at the top of this page.${standalone ? "" : ` <a href="#/parents">Open this on its own page</a>.`} <a href="about.html">How PopSpell teaches, and what it doesn't claim</a>.</p>
+    </section>`;
+  }
+  function wireParents(root) {
+    const box = root.querySelector("#forParents");
+    if (!box) return;
+    let nation = "scotland";
+    try { nation = localStorage.getItem("popspell-parent-nation") || "scotland"; } catch { /* default */ }
+    const draw = (year = "") => {
+      box.querySelectorAll("[data-nation]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.nation === nation)));
+      box.querySelector(".parent-years").innerHTML = PARENT_YEARS[nation].map(y => `<button type="button" class="btn small${y === year ? " primary" : ""}" data-year="${esc(y)}" aria-pressed="${y === year}">${esc(y)}</button>`).join("");
+      box.querySelector(".parent-picks").innerHTML = year ? `<div class="parent-pick-grid">${parentPicks(nation, year).map(p => p.action === "name"
+          ? `<button type="button" class="parent-pick" data-focus-name><span aria-hidden="true">${p.icon}</span><b>${esc(p.title)}</b><small>${p.text}</small></button>`
+          : `<a class="parent-pick" href="${esc(p.href)}"><span aria-hidden="true">${p.icon}</span><b>${esc(p.title)}</b><small>${p.text}</small></a>`).join("")}</div>`
+        : `<p class="hint">Choose your child's school year to see where to start.</p>`;
+      box.querySelectorAll("[data-year]").forEach(b => { b.onclick = () => draw(b.dataset.year); });
+      box.querySelectorAll("[data-focus-name]").forEach(b => { b.onclick = () => {
+        const input = document.querySelector("#homePupil input");
+        if (input) { input.scrollIntoView({ block: "center" }); input.focus(); } else location.hash = "#/";
+      }; });
+    };
+    box.querySelectorAll("[data-nation]").forEach(b => { b.onclick = () => {
+      nation = b.dataset.nation;
+      try { localStorage.setItem("popspell-parent-nation", nation); } catch { /* not remembered */ }
+      draw();
+    }; });
+    draw();
+  }
+  function showParents() {
+    document.title = `For parents · ${SITE.title}`;
+    app.innerHTML = `<section class="panel parents-page"><a class="back" href="#/">← PopSpell home</a>${parentsHTML(true)}</section>`;
+    wireParents(app);
+  }
+
   /* ---------- Little sounds ---------- */
 
   let audioCtx;
@@ -830,7 +1144,7 @@
   function fitToScreen() {
     cancelAnimationFrame(fitFrame);
     fitFrame = requestAnimationFrame(() => {
-      const panel = app.querySelector(".panel.practice, .panel.start, .panel.summary");
+      const panel = app.querySelector(".panel.practice, .panel.start, .panel.summary, .panel.maths-page");
       if (!panel) return;
       panel.style.zoom = "";
       // Phones scroll by touch; a results table someone opened on purpose is left full size
@@ -1100,6 +1414,10 @@
     else if (parts[0] === "make") { history.replaceState(null, "", "#/"); showHome(); } // locked: back to the lists
     else if (parts[0] === "sounds") showSounds();
     else if (parts[0] === "bests") showBests();
+    else if (parts[0] === "parents") showParents();
+    else if (parts[0] === "grownup") showGrownUp();
+    else if (parts[0] === "maths") showMaths();
+    else if (parts[0] === "award") showAward(decodeURIComponent(parts[1] || ""));
     else if (parts[0] === "forest") showForest();
     else if (parts[0] === "stories") showStories();
     else if (parts[0] === "check" && CHECKS[parts[1]] && (parts[1] === "spelling" || window.PopActivities)) showCheckStart(parts[1]);
@@ -1484,8 +1802,10 @@
               <button class="btn" type="submit">${name ? "Join" : "Join my class"}</button>
               <span class="hint" id="joinHint">${name ? "" : "Type your first name in the box above, then your class code, then press Join my class."}</span>
             </form>` : ""}
+          ${!name && !CLASS ? `<p class="grown-up-link"><button type="button" class="linklike" id="toParents">Grown-up? See what PopSpell has for your child ↓</button></p>` : ""}
         </div>
       </section>
+      ${!name && !CLASS ? parentsHTML() : ""}
       ${!name ? "" : locked ? `<p class="hint locked-note" id="lockedNote">Your teacher chooses your work. Looking for today's work…</p>` : `
         <section class="home-section journey-section">
           <h2>${isOlder() ? "Spelling stages" : "🗺️ Pip's sound journey"}</h2>
@@ -1497,6 +1817,10 @@
           <div id="explore"></div>
         </section>`}`;
     if (name && !locked) { drawJourney(loadBests()); drawExplore(); }
+    if (!name && !CLASS) {
+      wireParents(app);
+      $("#toParents").onclick = () => $("#forParents").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
     if ($("#leaveClassHome")) {
       $("#leaveClassHome").onclick = () => {
         allowNameEntry = false;
@@ -1552,11 +1876,13 @@
     const icon = e => (older && ICONS[e] ? `<img src="assets/brand/teen/icon-${ICONS[e]}.svg" alt="" width="40" height="40">` : e);
     const tile = (href, emoji, title, detail, extra = "") => `<a class="me-card${extra}" href="${href}">
       <span class="me-icon" aria-hidden="true">${icon(emoji)}</span><span class="me-text"><b>${title}</b><span>${detail}</span></span></a>`;
-    $("#meCards").innerHTML = `
+    $("#meCards").innerHTML = `${playNextHTML(prog, due, locked)}
       ${due ? tile("#/review", "🔁", "Practise again", `${plural(due, "word", "words")} waiting`, " review")
         : `<div class="me-card quiet"><span class="me-icon" aria-hidden="true">${icon("✅")}</span><span class="me-text"><b>All caught up</b><span>No review words today</span></span></div>`}
       ${tile("#/sounds", "⭐", "My sounds", older ? `${secure} secure` : plural(secure, "star", "stars"))}
-      ${tile("#/bests", "🏅", older ? "My progress" : "My bests", `${plural(week.thisWeek, "go", "goes")} this week`)}
+      ${tile("#/bests", "🏅", older ? "My progress" : "My bests", Object.keys(loadBests(prog).awards || {}).length ? `${plural(Object.keys(loadBests(prog).awards).length, "award", "awards")} · ${plural(week.thisWeek, "go", "goes")} this week` : `${plural(week.thisWeek, "go", "goes")} this week`)}
+      ${locked || !mathsJourney().length ? "" : tile("#/maths", "🔢", older ? "Maths" : "My maths", mathsStarted(loadBests(prog)) ? (mathsNext(prog) ? `Next: ${esc(mathsNext(prog).title)}` : "All secure ⭐") : "Find my starting place")}
+      ${tile("#/grownup", "👪", "Show a grown-up", "What I've done this week")}
       ${older ? "" : tile("#/forest", "🌲", "Pip's Forest", `${FOREST.balance(forestState(prog))} glow seeds to use`)}
       ${storyActivities().length && !locked ? tile("#/stories", "📚", "My stories", `${readyStories(prog).length} ready to read`) : ""}
       ${locked || older ? "" : tile("#/activity/g-hopper-short", "🎮", "Sound Hopper", "Build Pip's bridge")}
@@ -1568,7 +1894,7 @@
     const say = text => { const bubble = app.querySelector(".welcome .speech") || (() => {
       const p = document.createElement("p"); p.className = "speech"; p.setAttribute("aria-live", "polite");
       app.querySelector(".welcome .pip-wrap").append(p); return p; })(); bubble.textContent = text; };
-    say(due ? dueLine(due) : older ? PRACTISE_LINE : "Pick a stop on our journey. I'll hop along with you!");
+    say(due ? dueLine(due) : older ? PRACTISE_LINE : locked ? "Pick a stop on our journey. I'll hop along with you!" : "Press Play next, or pick a stop on our journey. I'll hop along with you!");
     refreshLook(getPupil());
 
     // Lists the teacher has set for this pupil, if the sheet is connected
@@ -1596,6 +1922,7 @@
           : "There's no new work set for you today. Practise your review words, or ask your teacher.";
       }
       if (!lists.length) return;
+      playNextAssigned(lists);
       // Opened with Start lesson: step straight into the first work set (only once in this tab)
       try {
         if (sessionStorage.getItem(START_LESSON_KEY) === "1") {
@@ -1796,7 +2123,10 @@
           <div><b>${w.thisWeek}</b><span>${w.thisWeek === 1 ? "go" : "goes"} this week</span></div>
           <div><b>${Math.max(w.bestWeek, w.thisWeek)}</b><span>goes in my best week</span></div>
           <div><b>${w.run}</b><span>${w.run === 1 ? "week" : "weeks"} in a row</span></div>
+          <div><b>${daysThisWeek(b)}</b><span>${daysThisWeek(b) === 1 ? "day" : "days"} practised this week</span></div>
         </div>
+        <p class="row"><a class="btn" href="#/grownup">👪 Show a grown-up what I've done</a></p>
+        ${awardsHTML()}
         <h2>My best scores</h2>
         ${scores.length ? `
           <table class="results">
@@ -1807,6 +2137,92 @@
                 <td><a class="btn small" href="${href(id)}">Beat it</a></td></tr>`).join("")}</tbody>
           </table>` : `<p>Finish a list or an activity to set your first best score.</p>`}
       </section>`;
+  }
+
+  /* ---------- Show a grown-up: what the pupil has done, for their family, with no teacher needed ----------
+     Worked out from the progress kept on this device (and brought across from other devices by the class
+     code), so it shows the same figures as My sounds and My bests. Prints on one A4 page. */
+  const MATHS_AREAS = new Set(["numeracy", "number-games", "england-maths"]);
+  function isMathsWork(id) {
+    if (LISTS[id]) return false;
+    const a = window.PopActivities && window.PopActivities.get(id);
+    return Boolean(a && (MATHS_AREAS.has(a.area) || /^g-canopy-/.test(id) || /numer|math/i.test(a.organiser || "")));
+  }
+  function showGrownUp() {
+    const name = getPupil();
+    document.title = `${name ? `${name}'s progress` : "My progress"} · ${SITE.title}`;
+    const prog = loadProgress(), b = loadBests(prog), older = isOlder();
+    const fmt = (d, opts) => new Date(`${d}T12:00:00`).toLocaleDateString("en-GB", opts);
+    // The last four weeks, Monday to Sunday: days practised and words or questions tried
+    const byWeek = daysByWeek(b);
+    const weeks = [0, 1, 2, 3].map(n => addDays(weekKey(), -7 * n)).reverse()
+      .map(k => ({ k, days: byWeek[k] || 0, goes: b.weeks[k] || 0 }));
+    const maxGoes = Math.max(1, ...weeks.map(w => w.goes));
+    // Work finished in the last fortnight, newest first, spelling and maths apart
+    const since = addDays(dayKey(), -13);
+    const recent = Object.entries(b.lists).filter(([id, s]) => s.day >= since && bestTitle(id) && !isAssessment(id))
+      .sort((x, y) => (x[1].day < y[1].day ? 1 : -1));
+    const maths = recent.filter(([id]) => isMathsWork(id)), words = recent.filter(([id]) => !isMathsWork(id));
+    const row = ([id, s]) => `<li><b>${esc(bestTitle(id))}</b> · best ${s.best} of ${s.of} right first time
+      <span class="hint">(${esc(fmt(s.day, { weekday: "short", day: "numeric", month: "short" }))})</span></li>`;
+    // Sounds, in teaching order, by how well they're known
+    const at = lv => SOUND_ORDER.filter(t => soundLevel(prog.sounds[t]) === lv);
+    const chips = (toks, kind) => toks.map(t => `<span class="chip ${kind}">${esc(label(t))}</span>`).join(" ");
+    const secure = at("secure"), learning = at("learning"), tricky = at("tricky");
+    // Where they are on the spelling journey, and what comes next
+    const next = STAGES.length ? journeyNext(prog) : null;
+    const stage = next && STAGES.find(st => st.lists.some(l => l.id === next.id));
+    const stageDone = stage ? stage.lists.filter(l => listSecure(b, l.id)).length : 0;
+    const got = b.awards || {};
+    const earned = AWARDS.filter(a => got[a.id]);
+    const due = dueItems(prog).length;
+    const nothing = !b.done && !Object.keys(b.lists).length && !Object.keys(prog.sounds).length;
+    app.innerHTML = `
+      <section class="panel grown-up-page">
+        <a class="back no-print" href="#/">← Home</a>
+        <div class="page-head">${older ? "" : pipHTML("small", "hop", "", "celebrate")}<h1>${name ? `${esc(name)}'s progress` : "My progress"}</h1></div>
+        <p class="meta">For a grown-up at home · ${esc(fmt(dayKey(), { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</p>
+        ${nothing ? `<p>Nothing finished yet on this device. Once ${name ? esc(name) : "your child"} finishes a list, an activity or a game, it shows here.</p>` : `
+        <div class="bests-stats">
+          <div><b>${daysThisWeek(b)}</b><span>${daysThisWeek(b) === 1 ? "day" : "days"} practised this week</span></div>
+          <div><b>${b.weeks[weekKey()] || 0}</b><span>words and questions tried this week</span></div>
+          <div><b>${b.done || 0}</b><span>${b.done === 1 ? "piece of work" : "pieces of work"} finished altogether</span></div>
+          <div><b>${secure.length}</b><span>${secure.length === 1 ? "sound" : "sounds"} known well ⭐</span></div>
+        </div>
+        <h2>The last four weeks</h2>
+        <div class="gu-weeks">${weeks.map(w => `<div class="gu-week"><span class="gu-bar"><i style="height:${Math.round((w.goes / maxGoes) * 100)}%"></i></span>
+          <b>${plural(w.days, "day", "days")}</b><small>${w.goes} tried</small><small>w/c ${esc(fmt(w.k, { day: "numeric", month: "short" }))}</small></div>`).join("")}</div>
+        <div class="gu-cols">
+          <div>
+            <h2>Spelling and reading</h2>
+            ${next ? `<p>Working on <b>${esc(next.title)}</b>${stage ? ` in ${esc(stage.stage.replace(/\s*\(.*\)$/, ""))} (${stageDone} of ${stage.lists.length} lists secure)` : ""}.</p>`
+              : STAGES.length ? `<p>Has finished the whole sound journey. 🎉</p>` : ""}
+            ${due ? `<p>🔁 ${plural(due, "word", "words")} from before ${due === 1 ? "is" : "are"} due for practice again today.</p>` : ""}
+            ${words.length ? `<ul class="parent-list">${words.slice(0, 6).map(row).join("")}</ul>` : `<p class="hint">No spelling or reading finished in the last two weeks.</p>`}
+          </div>
+          <div>
+            <h2>Maths</h2>
+            ${(() => { const m = mathsJourney().length && mathsStarted(b) ? mathsNext(prog) : null;
+              return m ? `<p>Next in maths: <b>${esc(m.title)}</b> (${esc(levelLabel(m.level))}).</p>` : ""; })()}
+            ${maths.length ? `<ul class="parent-list">${maths.slice(0, 6).map(row).join("")}</ul>` : `<p class="hint">No maths finished in the last two weeks.</p>`}
+          </div>
+        </div>
+        ${tricky.length ? `<h2>🔶 Sounds to practise together</h2><p>${chips(tricky.slice(0, 24), "practise")}</p>` : ""}
+        ${learning.length ? `<h3>🌱 Getting there</h3><p>${chips(learning.slice(0, 30), "learn")}</p>` : ""}
+        ${secure.length ? `<h3>⭐ Known well</h3><p>${chips(secure.slice(0, 40), "good")}</p>` : ""}
+        ${earned.length ? `<h2>🏅 Awards</h2><p>${earned.map(a => `${a.icon} ${esc(a.title(older))}`).join(" · ")}</p>` : ""}`}
+        <h2>How to help at home</h2>
+        <ul class="parent-list gu-help">
+          <li><b>Little and often:</b> ten minutes on most days helps more than an hour once a week. Press <b>Play next</b> on the home page and PopSpell picks the most useful thing.</li>
+          <li><b>Say the sounds, not the letter names:</b> "c-a-t", not "see-ay-tee". To spell a word, say it, count its sounds on your fingers, then write each sound.</li>
+          <li><b>For maths:</b> count, share and measure real things together (stairs, coins, pizza slices) and ask "how did you work that out?"</li>
+          <li><b>Praise the effort.</b> A mistake shows which sound or step to practise next.</li>
+        </ul>
+        <p class="hint">This comes from PopSpell work on this device${CLASS ? " and any saved with the class code" : ""}. It isn't a school report or a curriculum level: a sound counts as known well once it's been spelled right first time at least four times, on two different days, and the last three times in a row.</p>
+        <div class="row center no-print"><button class="btn primary" type="button" id="printGrownUp">🖨️ Print this page</button>
+          <a class="btn" href="#/bests">${older ? "My progress" : "My bests"}</a></div>
+      </section>`;
+    $("#printGrownUp").onclick = () => window.print();
   }
 
   /* ---------- Counting Canopy: collect glow seeds and build Pip's Forest ---------- */
@@ -1861,8 +2277,9 @@
       return;
     }
     app.innerHTML = `<section class="panel forest-page"><a class="back" href="#/">← Home</a>
-      <h1>🌲 ${esc(getPupil())}'s Forest</h1><p>Play Counting Canopy to collect glow seeds. Choose what Pip builds here.</p>
-      <div id="forestCollection"></div><a class="btn primary" href="#/activity/g-canopy-run">Play Counting Canopy →</a></section>`;
+      <h1>🌲 ${esc(getPupil())}'s Forest</h1><p>Finish any list, activity or game to collect glow seeds: one for finishing, one for 8 in 10 right first time, one for a new best. Counting Canopy gives one for every clearing. Choose what Pip builds here.</p>
+      <div id="forestCollection"></div><div class="row center"><a class="btn primary" href="#/">Find something to do →</a>
+      <a class="btn" href="#/activity/g-canopy-run">Play Counting Canopy</a></div></section>`;
     renderForestCollection($("#forestCollection"), previewMode);
     if (REPORTING && syncedFor !== getPupil())
       syncProgress().then(learned => { if (learned && $("#forestCollection")) renderForestCollection($("#forestCollection"), previewMode); });
@@ -1942,15 +2359,21 @@
   function progressHTML() {
     const n = session.items.length;
     const earned = session.results.reduce((t, r) => t + r.stars, 0);
+    // Right first time in a row, counted back from the last answer
+    let streak = 0;
+    for (let k = session.results.length - 1; k >= 0 && session.results[k].correct && !session.results[k].wrong.length; k--) streak++;
     return `
       ${previewBanner()}
       <div class="progress">
         <a class="stop" href="#/" id="stopLink">✕ Stop</a>
         <span>${WORD_GAME_STEP[session.items[session.i]?.kind] ? WORD_GAME_STEP[session.items[session.i].kind](session.i, n) : session.activity && session.items[session.i]?.kind === "map" ? "Crossing" : session.activity && session.items[session.i]?.kind === "switch" ? "Door" : session.activity && session.items[session.i]?.kind === "canopy" ? "Clearing" : session.activity ? "Question" : "Word"}${WORD_GAME_STEP[session.items[session.i]?.kind] ? "" : ` ${session.i + 1} of ${n}`}</span>
         ${helpHTML()}
+        ${streak >= 3 ? `<span class="streak" aria-label="${streak} right first time in a row">🔥 ${streak} in a row</span>` : ""}
         <span class="earned" aria-label="${earned} stars">★ ${earned}</span>
       </div>
-      <div class="bar" aria-hidden="true"><span style="width:${(session.i / n) * 100}%"></span></div>`;
+      <div class="bar trail" aria-hidden="true"><span style="width:${(session.i / n) * 100}%"></span>
+        ${isOlder() || session.preview ? "" : `<img class="trail-pip" src="assets/brand/pip-hop-small.webp" alt="" width="30" height="30" style="left:${(session.i / n) * 100}%">`}
+        <span class="trail-goal">${isOlder() ? "🏁" : "✨"}</span></div>`;
   }
 
   // The address doesn't change during practice, so "Stop" has to redraw the start screen itself.
@@ -2195,6 +2618,7 @@
     const newStars = [...secureSounds(loadProgress())].filter(t => !session.secureBefore.has(t));
     const comingBack = session.preview ? 0 : all.filter(x => !(x.correct && !x.wrong.length)).length;
     const bestNotes = personalBests(session, firstGo, r.length);
+    const reward = rewardWork(session, firstGo, r.length, bestNotes);
 
     // Which sounds went wrong on the first try, and in which words — the useful bit for the teacher
     const bySound = {};
@@ -2220,6 +2644,7 @@
             ${newStars.map(t => `<span class="star-badge">⭐ ${esc(label(t))}</span>`).join("")}
             <a class="linklike" href="#/sounds">See all my sounds</a>
           </div>` : ""}
+        ${rewardHTML(reward)}
         ${bestsHTML(bestNotes)}
         ${challenges.length ? `
           <p class="challenge-result">🔍 New words: <b>${challengeRight} of ${challenges.length}</b> right${challengeRight === challenges.length ? " — you can use the rule!" : ""}</p>` : ""}
@@ -2654,29 +3079,133 @@
     };
   }
 
-  // A separate play scene for Sound Hopper. The activity result still uses the usual
-  // teacher report, help button, personal best and class progress flow.
-  let hopperAudio = null;
-  function hopperTone(pitch) {
-    if (!settings.sounds) return; // Settings: "Play sounds for right and wrong answers"
+  /* ---------- Game feel: music, sparkles and Pip's moves, shared by Pip's games ---------- */
+  // All of it is decoration: silent when Settings turns sounds off, still when the device asks
+  // for reduced motion, and nothing in it is needed to play or to understand the feedback.
+  let gameAudio = null;
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const SCALE = [262, 294, 330, 392, 440, 523, 587, 659, 784, 880, 1047, 1175, 1319]; // a happy pentatonic scale
+  function gameCtx() {
+    if (!settings.sounds) return null; // Settings: "Play sounds for right and wrong answers"
     try {
       const Audio = window.AudioContext || window.webkitAudioContext;
-      if (!Audio) return;
-      hopperAudio = hopperAudio || new Audio();
-      const tone = hopperAudio.createOscillator();
-      const volume = hopperAudio.createGain();
-      tone.type = "sine";
-      tone.frequency.value = pitch;
-      volume.gain.setValueAtTime(0.001, hopperAudio.currentTime);
-      volume.gain.exponentialRampToValueAtTime(0.11, hopperAudio.currentTime + 0.015);
-      volume.gain.exponentialRampToValueAtTime(0.001, hopperAudio.currentTime + 0.16);
-      tone.connect(volume).connect(hopperAudio.destination);
-      tone.start();
-      tone.stop(hopperAudio.currentTime + 0.17);
-      navigator.vibrate?.(12);
-    } catch { /* sound and haptics are optional */ }
+      if (!Audio) return null;
+      gameAudio = gameAudio || new Audio();
+      if (gameAudio.state === "suspended") gameAudio.resume();
+      return gameAudio;
+    } catch { return null; }
+  }
+  // A soft wooden pluck, like a marimba bar
+  function pluck(freq, delay = 0, volume = 0.16, length = 0.4) {
+    const ctx = gameCtx();
+    if (!ctx) return;
+    try {
+      const t = ctx.currentTime + delay;
+      const out = ctx.createGain();
+      out.gain.setValueAtTime(0.0001, t);
+      out.gain.exponentialRampToValueAtTime(volume, t + 0.008);
+      out.gain.exponentialRampToValueAtTime(0.0001, t + length);
+      out.connect(ctx.destination);
+      for (const [mult, type, level] of [[1, "triangle", 1], [4, "sine", 0.18]]) {
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq * mult;
+        gain.gain.value = level;
+        osc.connect(gain).connect(out);
+        osc.start(t);
+        osc.stop(t + length + 0.05);
+      }
+    } catch { /* sound is optional */ }
+  }
+  const fx = {
+    note: step => pluck(SCALE[Math.max(0, Math.min(SCALE.length - 1, step))]),
+    tune: (steps, gap = 0.1) => steps.forEach((s, i) => pluck(SCALE[s], i * gap, 0.15, 0.5)),
+    // Gentle and low, never a buzzer
+    oops: () => { pluck(220, 0, 0.1, 0.25); pluck(185, 0.11, 0.09, 0.35); },
+    win: () => fx.tune([5, 7, 9, 12, 9, 12], 0.09),
+    splash() {
+      const ctx = gameCtx();
+      if (!ctx) return;
+      try {
+        const length = Math.floor(ctx.sampleRate * 0.28);
+        const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 3;
+        const source = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain();
+        source.buffer = buffer;
+        filter.type = "bandpass";
+        filter.frequency.value = 1100;
+        gain.gain.value = 0.22;
+        source.connect(filter).connect(gain).connect(ctx.destination);
+        source.start();
+      } catch { /* sound is optional */ }
+    },
+    buzz: () => { try { navigator.vibrate?.(12); } catch { /* haptics are optional */ } },
+    // Restart a one-off CSS animation on an element
+    pop(el, name = "fx-pop") {
+      if (!el) return;
+      el.classList.remove(name);
+      void el.offsetWidth;
+      el.classList.add(name);
+    },
+    // A shower of sparkles from a point inside host (which must be position: relative)
+    burst(host, x, y, count = 16, chars = ["✦", "★", "♪", "✧", "♫"]) {
+      if (!host || calm()) return;
+      const colours = ["#ffd23f", "#ff4f9a", "#3fc5f0", "#7ed957", "#b28dff"];
+      for (let i = 0; i < count; i++) {
+        const spark = document.createElement("span");
+        const angle = (i / count) * Math.PI * 2 + Math.random() * 0.5;
+        const reach = 55 + Math.random() * 75;
+        spark.className = "fx-spark";
+        spark.setAttribute("aria-hidden", "true");
+        spark.textContent = chars[i % chars.length];
+        spark.style.cssText = `left:${x}px;top:${y}px;color:${colours[i % colours.length]};`
+          + `--dx:${Math.round(Math.cos(angle) * reach)}px;--dy:${Math.round(Math.sin(angle) * reach - 35)}px;--spin:${Math.round(Math.random() * 360 - 180)}deg`;
+        host.appendChild(spark);
+        setTimeout(() => spark.remove(), 1000);
+      }
+    },
+    // A star (or seed) that flies from one element into another, for the counter in the corner
+    fly(from, to, text, done) {
+      if (!from || !to || calm()) return done && done();
+      const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+      const star = document.createElement("span");
+      star.className = "fx-fly";
+      star.setAttribute("aria-hidden", "true");
+      star.textContent = text;
+      star.style.cssText = `left:${a.left + a.width / 2}px;top:${a.top + a.height / 3}px;`
+        + `--dx:${Math.round(b.left + b.width / 2 - a.left - a.width / 2)}px;--dy:${Math.round(b.top + b.height / 2 - a.top - a.height / 3)}px`;
+      document.body.appendChild(star);
+      setTimeout(() => { star.remove(); if (done) done(); }, 750);
+    }
+  };
+  // Sound Switch and Counting Canopy's taps, now in the same wooden voice
+  function hopperTone(pitch) {
+    pluck(pitch * 1.4, 0, pitch < 260 ? 0.1 : 0.15, 0.3);
+    fx.buzz();
   }
 
+  // Glow seeds for Pip's Forest, from any of Pip's games. One entry per game played, so saved
+  // progress stays small; placement games, teacher previews and quick trials earn none.
+  function awardGameSeeds(s, count, kind = "canopy") {
+    if (s.preview || TRIAL_MODE || isAssessment(s.activity?.id)) return false;
+    s.forestRunId ||= `${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    saveForestState(FOREST.award(forestState(), s.forestRunId, Math.min(20, count)));
+    return true;
+  }
+
+  // Sound Hopper: count the sounds, build the bridge plank by plank, and Pip hops across.
+  // Every river looks a little different, Pip walks the bridge as it grows, perfect bridges
+  // in a row make a streak, and each crossing grows a glow seed for Pip's Forest.
+  // The activity result still uses the usual teacher report, help button and personal best.
+  const HOPPER_MOODS = [
+    { sky: "morning", critter: "🐟", line: "Help Pip cross!" },
+    { sky: "day", critter: "🦆", line: "Another river to cross!" },
+    { sky: "breezy", critter: "🐸", line: "Hop, hop, hooray! Next river!" },
+    { sky: "sunset", critter: "🐢", line: "The sun is going down. Keep going!" },
+    { sky: "night", critter: "🦉", line: "Night river! Listen carefully." },
+    { sky: "rainbow", critter: "🐬", line: "The last river! Treasure ahead!" }
+  ];
   function showSoundHopper(q) {
     const act = session.activity;
     const wrong = [];
@@ -2686,23 +3215,35 @@
     let beats = 0;
     let active = 0;
     let finished = false;
+    const isLast = session.i === session.items.length - 1;
+    const mood = isLast ? HOPPER_MOODS[5] : HOPPER_MOODS[session.i % 5];
+    const seedsSoFar = session.results.length + (session.bonusSeeds || 0);
+    const streak = session.hopStreak || 0;
+    const counts = !session.preview && !TRIAL_MODE && !isAssessment(act.id);
     app.innerHTML = `
       <section class="panel practice activity hopper" style="--accent:${esc(act.colour)}">
         ${progressHTML()}
         <div class="game-trail" aria-label="River crossings">${session.items.map((_, i) =>
-          `<span class="trail-stone ${i < session.i ? "done" : i === session.i ? "current" : ""}" aria-label="Crossing ${i + 1}${i < session.i ? " complete" : i === session.i ? " current" : ""}">${i < session.i ? "✓" : i + 1}</span>`).join("")}</div>
-        <div class="hopper-scene" id="hopperScene" aria-label="Help Pip cross the musical river">
+          `<span class="trail-stone ${i < session.i ? "done" : i === session.i ? "current" : ""}" aria-label="Crossing ${i + 1}${i < session.i ? " complete" : i === session.i ? " current" : ""}">${i < session.i ? "✓" : i === session.items.length - 1 ? "🎁" : i + 1}</span>`).join("")}</div>
+        <div class="hopper-scene sky-${mood.sky}" id="hopperScene" aria-label="Help Pip cross the musical river">
+          <span class="hopper-sun" aria-hidden="true"></span>
+          ${mood.sky === "night" ? `<span class="hopper-night-stars" aria-hidden="true">✦ · ✧ · ✦ · ✧</span>` : ""}
           <div class="hopper-wave" id="hopperWave" aria-hidden="true"><span></span><span></span><span></span></div>
           <div class="hopper-river" aria-hidden="true">♪ &nbsp; ♫ &nbsp; ♪ &nbsp; ♫</div>
+          <span class="hopper-critter" id="hopperCritter" aria-hidden="true">${mood.critter}</span>
+          <div class="hopper-stones" id="hopperStones" aria-hidden="true"></div>
           <div class="hopper-bank left" aria-hidden="true"></div><div class="hopper-bank right" aria-hidden="true"></div>
-          <div class="hopper-bridge" aria-hidden="true">${q.tokens.map((_, i) => `<span class="bridge-plank" data-plank="${i}"></span>`).join("")}</div>
+          <span class="hopper-goal" id="hopperGoal" aria-hidden="true">${isLast ? "🎁" : "🌼"}</span>
+          <div class="hopper-bridge" id="hopperBridge" aria-hidden="true">${q.tokens.map((_, i) => `<span class="bridge-plank" data-plank="${i}"></span>`).join("")}</div>
           <img class="hopper-creature" id="hopperCreature" src="assets/brand/pip-hop-small.webp"
             alt="Pip, the sound hopper" width="88" height="88">
+          ${counts ? `<span class="hopper-seeds" id="hopperSeeds" aria-label="${seedsSoFar} glow seeds this game">✨ <b>${seedsSoFar}</b></span>` : ""}
+          ${streak >= 2 ? `<span class="hopper-streak" id="hopperStreak">🎵 ${streak} perfect in a row</span>` : `<span class="hopper-streak" id="hopperStreak" hidden></span>`}
           <div class="hopper-reward" id="hopperReward" aria-live="polite"></div>
         </div>
-        <h1 class="hopper-title">${session.i === 0 ? "Help Pip cross!" : "Another river to cross!"}</h1>
+        <h1 class="hopper-title">${mood.line}</h1>
         <div class="hopper-head">
-          <p class="hopper-instruction" id="hopperInstruction">Listen to the word. Tap once for every sound you hear.</p>
+          <p class="hopper-instruction" id="hopperInstruction">Listen to the word. Tap the drum once for every sound you hear.</p>
           <button type="button" class="btn small" id="hearQ">🔊 Hear it again</button>
         </div>
         <div class="hopper-beats" id="beatPhase">
@@ -2726,8 +3267,11 @@
     window.scrollTo(0, 0);
     wireStop();
     const scene = $("#hopperScene");
+    const pip = $("#hopperCreature");
+    const stones = $("#hopperStones");
     const feedback = $("#feedback");
     const slots = [...app.querySelectorAll(".map-slot")];
+    const planks = [...app.querySelectorAll(".bridge-plank")];
     const sayAgain = () => {
       const wave = $("#hopperWave");
       wave.classList.remove("pulse");
@@ -2737,17 +3281,35 @@
     };
     $("#hearQ").onclick = sayAgain;
     sayAgain();
+    // Pip hops to a spot in the scene: a plank's middle, or the far bank
+    const hopTo = (left, up) => {
+      pip.style.left = `${Math.round(left)}px`;
+      pip.style.bottom = up == null ? "" : `${Math.round(up)}px`;
+      fx.pop(pip, "fx-hop");
+    };
+    const critterJump = () => fx.pop($("#hopperCritter"), "jump");
 
+    // Beats: each tap drops a stepping stone in the river, a note higher each time
     const renderBeats = () => {
       $("#beatDots").textContent = beats ? "● ".repeat(beats).trim() : "No sounds yet";
       $("#beatUndo").disabled = beats === 0;
       $("#beatCheck").disabled = beats === 0;
+      const have = stones.children.length;
+      for (let i = have; i < beats; i++) {
+        const stone = document.createElement("i");
+        stone.style.left = `${27 + i * 7}%`;
+        stones.appendChild(stone);
+      }
+      for (let i = have; i > beats; i--) stones.lastElementChild?.remove();
     };
     $("#beatPad").onclick = () => {
       if (beats >= 8) return;
       beats++;
-      hopperTone(240 + beats * 45);
+      fx.note(beats + 1);
+      fx.buzz();
+      fx.pop($("#beatPad"), "hit");
       renderBeats();
+      fx.pop(stones.lastElementChild, "plop");
     };
     $("#beatUndo").onclick = () => { beats = Math.max(0, beats - 1); renderBeats(); };
     $("#beatCheck").onclick = () => {
@@ -2756,21 +3318,27 @@
         missed.add("segmenting sounds");
         feedback.className = "feedback oops";
         feedback.textContent = `You tapped ${beats}. Listen once more and tap once for each sound.`;
-        beats = 0;
-        renderBeats();
-        hopperTone(190);
+        [...stones.children].forEach(stone => stone.classList.add("sink"));
+        later(() => { beats = 0; renderBeats(); }, calm() ? 0 : 500);
+        $("#beatUndo").disabled = $("#beatCheck").disabled = true;
+        fx.oops();
+        critterJump();
         sayAgain();
         return;
       }
-      hopperTone(540);
-      $("#beatPhase").hidden = true;
-      $("#mapPhase").hidden = false;
-      scene.classList.add("mapping");
-      $("#hopperInstruction").textContent = `${beats} sounds! Now choose the letters for each one.`;
+      fx.tune([4, 6, 8]);
+      [...stones.children].forEach(stone => stone.classList.add("glow"));
+      later(() => {
+        stones.innerHTML = "";
+        $("#beatPhase").hidden = true;
+        $("#mapPhase").hidden = false;
+        scene.classList.add("mapping");
+        $("#hopperInstruction").textContent = `${beats} sounds! Now choose the letters for each one.`;
+        renderChoices();
+        slots[0].focus();
+      }, calm() ? 0 : 450);
       feedback.className = "feedback good";
       feedback.textContent = "Great listening. Build Pip's bridge!";
-      renderChoices();
-      slots[0].focus();
     };
 
     const renderChoices = () => {
@@ -2780,16 +3348,26 @@
         slot.disabled = locked.has(i);
         slot.setAttribute("aria-label", `Sound ${i + 1}${locked.has(i) ? `, ${label(q.tokens[i])}, correct` : ", empty"}`);
       });
+      planks.forEach((plank, i) => plank.classList.toggle("next", i === active && !locked.has(i)));
       const choices = q.optionsBySlot[active] || [];
       $("#mapChoices").innerHTML = choices.map((token, i) =>
         `<button type="button" class="map-choice" data-choice="${i}" draggable="true" ${rejected[active].has(token) ? "disabled" : ""}>${esc(label(token))}</button>`).join("");
       app.querySelectorAll(".map-choice").forEach(button => {
         const token = choices[Number(button.dataset.choice)];
-        button.onclick = () => chooseTile(token);
+        button.onclick = () => chooseTile(token, button);
         button.ondragstart = event => event.dataTransfer.setData("text/plain", token);
       });
     };
-    const chooseTile = token => {
+    // Pip walks out along the bridge as far as it is built from the near bank
+    const walkBridge = () => {
+      let reach = -1;
+      while (locked.has(reach + 1)) reach++;
+      if (reach < 0) return;
+      const plank = planks[reach], bridge = $("#hopperBridge");
+      hopTo(bridge.offsetLeft + plank.offsetLeft + plank.offsetWidth / 2 - pip.offsetWidth / 2,
+        scene.offsetHeight - bridge.offsetTop - bridge.offsetHeight + plank.offsetHeight - 4);
+    };
+    const chooseTile = (token, button) => {
       if (finished || locked.has(active) || rejected[active].has(token) || !q.optionsBySlot[active].includes(token)) return;
       if (token !== q.tokens[active]) {
         if (wrong.length < 6) wrong.push(`sound ${active + 1}: ${label(token)}`);
@@ -2797,17 +3375,25 @@
         rejected[active].add(token);
         feedback.className = "feedback oops";
         feedback.textContent = `That tile doesn't write sound ${active + 1} in this word. Listen and try another.`;
-        hopperTone(190);
-        renderChoices();
+        fx.oops();
+        fx.pop(button, "shake");
+        fx.pop(planks[active], "shake");
+        critterJump();
+        later(renderChoices, calm() ? 0 : 380);
         return;
       }
       locked.add(active);
       const slot = slots[active];
       slot.querySelector(".map-value").textContent = label(token);
-      const plank = app.querySelector(`[data-plank="${active}"]`);
+      fx.pop(slot, "fx-pop");
+      const plank = planks[active];
       plank.textContent = label(token);
       plank.classList.add("built", token.includes("_") || /[aeiou]/.test(token) ? "vowel" : token.length > 1 ? "digraph" : "consonant");
-      hopperTone(390 + locked.size * 65);
+      fx.pop(plank, "drop");
+      fx.note(3 + locked.size * 2);
+      fx.splash();
+      fx.burst(scene, $("#hopperBridge").offsetLeft + plank.offsetLeft + plank.offsetWidth / 2, $("#hopperBridge").offsetTop, 6, ["✦", "✧"]);
+      walkBridge();
       feedback.className = "feedback good";
       feedback.textContent = token.length > 1 ? `${label(token)} writes one sound. The bridge is growing!` : "That sound is mapped. Keep building!";
       if (locked.size === q.tokens.length) return finishHopper();
@@ -2827,28 +3413,69 @@
     function finishHopper() {
       if (finished) return;
       finished = true;
-      const earned = wrong.length ? 1 : 2;
+      const perfect = !wrong.length;
+      const earned = perfect ? 2 : 1;
       session.results.push({ item: q, correct: true, wrong: wrong.slice(), stars: earned, missed: [...missed] });
       if (!session.preview) countGo();
-      livePing(session, "word", { word: q.label, ok: !wrong.length });
+      livePing(session, "word", { word: q.label, ok: perfect });
+      // A streak of perfect bridges; every third one in a row grows a bonus seed
+      session.hopStreak = perfect ? (session.hopStreak || 0) + 1 : 0;
+      const bonus = perfect && session.hopStreak % 3 === 0;
+      if (bonus) session.bonusSeeds = (session.bonusSeeds || 0) + 1;
+      const seeds = session.results.length + (session.bonusSeeds || 0);
+      const saved = awardGameSeeds(session, seeds, "hopper");
       scene.classList.add("crossed");
-      $("#hopperCreature").src = "assets/brand/pip-celebrate-small.webp";
-      $("#hopperReward").textContent = wrong.length ? "♪ Bridge built!" : "✨ 💎 Perfect bridge!";
+      app.querySelectorAll(".map-slot, .map-choice").forEach(el => { el.disabled = true; });
+      later(() => {
+        pip.src = "assets/brand/pip-celebrate-small.webp";
+        hopTo(scene.offsetWidth - pip.offsetWidth - scene.offsetWidth * 0.04, null);
+        fx.win();
+        later(() => {
+          fx.burst(scene, scene.offsetWidth * 0.85, scene.offsetHeight * 0.45, perfect ? 22 : 14);
+          fx.pop($("#hopperGoal"), "open");
+          if (isLast) fx.burst(scene, scene.offsetWidth * 0.88, scene.offsetHeight * 0.6, 18, ["💎", "⭐", "✨", "🌟"]);
+        }, calm() ? 0 : 380);
+      }, calm() ? 0 : 260);
+      $("#hopperReward").textContent = bonus ? "🎵 Three perfect! Bonus seed!" : perfect ? "✨ 💎 Perfect bridge!" : "♪ Bridge built!";
+      fx.pop($("#hopperReward"), "fx-pop");
+      const streakBadge = $("#hopperStreak");
+      if (session.hopStreak >= 2) {
+        streakBadge.hidden = false;
+        streakBadge.textContent = `🎵 ${session.hopStreak} perfect in a row`;
+        fx.pop(streakBadge, "fx-pop");
+      } else streakBadge.hidden = true;
+      // Stars fly to the counter in the corner; the glow seed lands in the scene's seed jar
+      const counter = app.querySelector(".progress .earned");
+      later(() => fx.fly(pip, counter, "★", () => {
+        if (!counter) return;
+        const total = session.results.reduce((t, r) => t + r.stars, 0);
+        counter.textContent = `★ ${total}`;
+        counter.setAttribute("aria-label", `${total} stars`);
+        fx.pop(counter, "fx-pop");
+      }), calm() ? 0 : 900);
+      const jar = $("#hopperSeeds");
+      if (saved && jar) later(() => fx.fly(pip, jar, "✨", () => {
+        jar.querySelector("b").textContent = seeds;
+        jar.setAttribute("aria-label", `${seeds} glow seeds this game`);
+        fx.pop(jar, "fx-pop");
+      }), calm() ? 0 : 1100);
+      const stone = app.querySelector(".trail-stone.current");
+      if (stone) { stone.classList.add("done"); stone.textContent = "✓"; fx.pop(stone, "fx-pop"); }
       feedback.className = "feedback good";
       feedback.innerHTML = `You built <b>${esc(q.answer)}</b> — ${q.tokens.map(t => `<span class="chip">${esc(label(t))}</span>`).join("")} <span class="stars-inline">${stars(earned)}</span>`;
-      chimeRight();
-      app.querySelectorAll(".map-slot, .map-choice").forEach(el => { el.disabled = true; });
       const next = document.createElement("div");
       next.className = "row center";
-      const isLast = session.i === session.items.length - 1;
-      next.innerHTML = `<button class="btn big primary" id="nextQ">${isLast ? "See my stars 🏆" : "Next river →"}</button>`;
+      next.innerHTML = `<button class="btn big primary${isLast || calm() ? "" : " auto-next"}" id="nextQ">${isLast ? "Open the treasure 🎁" : "Next river →"}</button>`;
       feedback.after(next);
-      $("#nextQ").focus();
-      $("#nextQ").onclick = () => {
+      const nextButton = $("#nextQ");
+      nextButton.focus();
+      nextButton.onclick = () => {
         if (isLast) return showActivitySummary();
         session.i++;
         showQuestion();
       };
+      // Keep the game moving: the next river comes along by itself after a short celebration
+      if (!isLast && !calm()) later(() => { if (app.contains(nextButton)) nextButton.click(); }, 4200);
     }
   }
 
@@ -2989,6 +3616,10 @@
       scene.setAttribute("aria-label", "The door opens and Pip walks through");
       hopperTone(660);
       chimeRight();
+      // The same game feel as Sound Hopper: a little tune and sparkles from the open door
+      fx.win();
+      fx.pop(scene.querySelector(".hopper-creature"), "fx-hop");
+      fx.burst(scene, scene.offsetWidth * 0.82, scene.offsetHeight * 0.45, wrong.length ? 12 : 20);
       feedback.className = "feedback good";
       feedback.innerHTML = `Door open! <b>${esc(q.source)} → ${esc(q.answer)}</b><br>Read the new word: ${q.after.map(sound => `<span class="chip">${esc(label(sound))}</span>`).join("")} <span class="stars-inline">${stars(earned)}</span>`;
       sayWord(q.answer);
@@ -3959,6 +4590,10 @@
       livePing(session, "word", { word: q.label, ok: !wrong.length });
       scene.classList.add("solved");
       $("#canopyPip").src = "assets/brand/pip-celebrate-small.webp";
+      fx.tune(wrong.length ? [4, 6, 8] : [5, 7, 9, 12]);
+      fx.pop($("#canopyPip"), "fx-hop");
+      fx.burst(scene, scene.offsetWidth / 2, scene.offsetHeight * 0.4, wrong.length ? 10 : 18, ["✦", "✨", "✧", "★"]);
+      fx.fly($("#canopyPip"), $("#canopySeeds"), "✨", () => fx.pop($("#canopySeeds"), "fx-pop"));
       const result = q.mode === "make" ? `${methods[0]} makes ${q.total}. The whole bridge is ready!`
         : q.mode === "hide" ? `${q.visible} and ${q.answer} make ${q.total}`
         : q.mode === "compare" ? `${q.left} and ${q.right}: ${q.answer === "same" ? "the same amount" : `${q.answer} has more`}`
@@ -4096,7 +4731,10 @@
     const trialNote = saveTrialResult(session);
     const canopy = String(act.id || "").startsWith("g-canopy-");
     const glowEarned = canopy ? r.length : 0;
+    const hopper = String(act.id || "").startsWith("g-hopper-") && !isAssessment(act.id);
+    const hopperSeeds = r.length + (session.bonusSeeds || 0);
     const bestNotes = personalBests(session, firstGo, r.length);
+    const reward = rewardWork(session, firstGo, r.length, bestNotes);
     app.innerHTML = `
       <section class="panel summary" style="--accent:${esc(act.colour)}">
         ${previewBanner()}
@@ -4110,7 +4748,13 @@
           <p>${session.preview ? "Teacher preview: no glow seeds are saved." : `You collected ${glowEarned} glow seeds to build Pip's Forest!`}</p></div>
           <div id="forestCollection"></div>
           ${session.preview ? "" : `<p><a class="btn small" href="#/forest">Visit my forest →</a></p>`}` : ""}
+        ${hopper ? `<div class="canopy-victory hopper-victory" role="status">
+          <span aria-hidden="true">🎁 💎 🎁</span><h2>River Champion!</h2>
+          <p>Pip crossed ${r.length} musical rivers on bridges you built, and found the treasure!</p>
+          <p>${session.preview || TRIAL_MODE ? "Practice run: no glow seeds are saved." : `You grew ${hopperSeeds} glow seeds for Pip's Forest!`}</p></div>
+          ${session.preview || TRIAL_MODE ? "" : `<div id="forestCollection"></div><p><a class="btn small" href="#/forest">Visit my forest →</a></p>`}` : ""}
         ${REPORTING && !session.preview ? `<p class="sent no-print" id="sent" aria-live="polite">📤 Sending to your teacher…</p>` : ""}
+        ${rewardHTML(reward)}
         ${bestsHTML(bestNotes)}
         <details class="summary-details"><summary>See all my answers</summary>
         ${Object.keys(skills).length ? `<div class="sound-report"><h2>To practise</h2><ul>${Object.entries(skills).sort((a, b) => b[1] - a[1])
@@ -4127,7 +4771,8 @@
             : `<button class="btn primary" id="againAct">Have another go</button><a class="btn" href="#/">Choose something else</a>`}
         </div>
       </section>`;
-    if (canopy) renderForestCollection($("#forestCollection"), session.preview);
+    if (canopy || (hopper && $("#forestCollection"))) renderForestCollection($("#forestCollection"), session.preview);
+    if (hopper && !calm()) { fx.win(); setTimeout(() => fx.burst(app.querySelector(".hopper-victory"), 160, 30, 24, ["💎", "⭐", "✨", "🎵"]), 300); }
     sayPhrase(right === r.length ? PHRASES.allDone : PHRASES.finished);
     livePing(session, "end");
     session.ended = true;
@@ -4343,15 +4988,21 @@
   function showCheckEnd() {
     newScreen();
     const n = session.results.length;
+    // Kept on the device as the pupil's starting place, so Play next can start there
+    const place = session.preview || TRIAL_MODE ? "" : savePlace(session.check, session.results);
+    const placeTitle = !place ? "" : session.check === "spelling" ? (LISTS[place] || {}).title || ""
+      : ((window.PopActivities && window.PopActivities.get(place)) || {}).title || "";
     app.innerHTML = `
       <section class="panel summary" style="--accent:${esc(session.list.accent)}">
         ${previewBanner()}
         ${pipHTML("big", "cheer", "", "celebrate")}
         <h1>All done, thank you!</h1>
         <p class="meta">${session.pupil ? `${esc(session.pupil)} · ` : ""}${esc(session.list.title)} · ${plural(n, session.check === "spelling" ? "word" : "question", session.check === "spelling" ? "words" : "questions")}</p>
-        <p class="tip">You worked really hard. Your teacher will use this to choose the right work for you.</p>
+        ${place && !CLASS ? `<p class="tip">You worked really hard! Here's where to start:</p>
+          <p class="place-found"><b>${esc(placeTitle)}</b></p>` : `<p class="tip">You worked really hard. Your teacher will use this to choose the right work for you.</p>`}
         ${REPORTING && !session.preview ? `<p class="sent" id="sent" aria-live="polite">📤 Sending to your teacher…</p>` : ""}
-        <div class="row center"><a class="btn primary" href="#/">Back to the start</a></div>
+        <div class="row center">${place && !CLASS ? `<a class="btn primary big" href="${session.check === "spelling" ? `#/list/${encodeURIComponent(place)}` : `#/activity/${encodeURIComponent(place)}`}">▶ Start here</a>
+          <a class="btn" href="#/">Home</a>` : `<a class="btn primary" href="#/">Back to the start</a>`}</div>
       </section>`;
     sayPhrase(PHRASES.finished);
     livePing(session, "end");
@@ -4709,7 +5360,7 @@
 
   // What the teacher pages (teacher.js) need from here
   window.PopSpell = {
-    LISTS, STAGES, EXTRA_STAGES, esc, label, plural, analyse, wordHTML, parseWords, resolveAssigned, CHECKS, checkKind, checkGaps, isAssessment, QUEST,
+    LISTS, STAGES, EXTRA_STAGES, esc, label, plural, analyse, wordHTML, parseWords, resolveAssigned, CHECKS, checkKind, checkGaps, isAssessment, isMathsWork, QUEST,
     get teacher() { return TEACHER; }
   };
 
