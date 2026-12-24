@@ -951,6 +951,64 @@
     card.innerHTML = `<span class="play-next-go" aria-hidden="true">▶</span><span class="play-next-text"><small>Play next · set by your teacher</small><b>${esc(next.title)}</b><span>${plural(lists.length, "piece", "pieces")} of work set for you</span></span>`;
     box.replaceWith(card);
   }
+  /* ---------- My maths: the numeracy activities as a journey, Early to Second level (Third for the older look) ----------
+     In teaching order: level by level, and in each level in the order the Library lists them (number first,
+     then money, time, measure, shape and data). It starts where the numbers starting check put the pupil, or
+     at the beginning, and "Next in maths" is the first activity from there not yet done with 8 in 10 right
+     first time, so an activity comes back until it's secure. */
+  const MATHS_LEVEL_NAMES = ["Early", "First", "Second", "Third"];
+  function mathsJourney() {
+    const area = window.PopActivities && window.PopActivities.AREAS.find(a => a.id === "numeracy");
+    const levels = MATHS_LEVEL_NAMES.slice(0, isOlder() ? 4 : 3);
+    return area ? levels.flatMap(lv => area.activities.filter(a => a.level === lv)) : [];
+  }
+  function mathsNext(prog = loadProgress()) {
+    const b = loadBests(prog), all = mathsJourney();
+    const from = Math.max(0, all.findIndex(a => a.id === (b.place || {}).numbers));
+    return all.slice(from).find(a => !listSecure(b, a.id)) || null;
+  }
+  const mathsStarted = b => mathsJourney().some(a => b.lists[a.id]) || Boolean((b.place || {}).numbers);
+  // Curriculum for Excellence levels, with the school years they usually cover in Scotland and England
+  const MATHS_YEARS = { Early: "P1 · Reception", First: "P2–P4 · Years 1–3", Second: "P5–P7 · Years 4–6", Third: "S1–S3 · Years 7–9" };
+  const levelLabel = lv => `${lv} level`;
+  let mathsLevel = null;
+  function showMaths() {
+    const name = getPupil(), all = mathsJourney();
+    document.title = `${name ? `${name}'s maths` : "My maths"} · ${SITE.title}`;
+    if (!all.length) { history.replaceState(null, "", "#/"); return showHome(); }
+    const prog = loadProgress(), b = loadBests(prog), older = isOlder();
+    const next = mathsNext(prog), started = mathsStarted(b);
+    const levels = MATHS_LEVEL_NAMES.filter(lv => all.some(a => a.level === lv));
+    if (!levels.includes(mathsLevel)) mathsLevel = (next || all[all.length - 1]).level;
+    const card = !started ? `<div class="play-next start"><span class="play-next-go" aria-hidden="true">▶</span>
+        <span class="play-next-text"><small>New to maths here?</small><b>Find my maths starting place</b><span>A few questions, so PopSpell knows where to start</span></span>
+        <span class="play-next-acts"><a class="btn primary" href="#/check/numbers">Find my place</a>
+          <a class="btn" href="#/activity/${encodeURIComponent(all[0].id)}">Start at the beginning</a></span></div>`
+      : next ? `<a class="play-next" href="#/activity/${encodeURIComponent(next.id)}"><span class="play-next-go" aria-hidden="true">▶</span>
+        <span class="play-next-text"><small>Next in maths</small><b>${esc(next.title)}</b><span>${b.lists[next.id]
+          ? `Have another go: beat your best of ${b.lists[next.id].best} out of ${b.lists[next.id].of}` : `${esc(levelLabel(next.level))} (${esc(MATHS_YEARS[next.level])})`}</span></span></a>`
+      : `<p class="place-found">⭐ You've made every maths activity here secure. Brilliant! Pick any one to keep it sharp.</p>`;
+    app.innerHTML = `
+      <section class="panel maths-page">
+        <a class="back" href="#/">← Home</a>
+        <div class="maths-top"><div class="page-head">${older ? "" : pipHTML("small", "hop", "", "think")}<h1>${name ? `${esc(name)}'s maths` : "My maths"}</h1></div>
+        ${card}</div>
+        <div class="block-tabs maths-tabs" role="group" aria-label="Level">${levels.map(lv => {
+          const of = all.filter(a => a.level === lv), done = of.filter(a => listSecure(b, a.id)).length;
+          return `<button type="button" class="block-tab${lv === mathsLevel ? " open" : ""}${done === of.length ? " done" : ""}" data-level="${lv}" aria-pressed="${lv === mathsLevel}">
+            <b>${esc(levelLabel(lv))}</b> <small>${esc(MATHS_YEARS[lv])} · ${done} of ${of.length} ⭐</small></button>`;
+        }).join("")}</div>
+        <div class="maths-grid">${all.filter(a => a.level === mathsLevel).map(a => {
+          const s = b.lists[a.id], secure = listSecure(b, a.id);
+          return `<a class="maths-card${secure ? " secure" : s ? " tried" : ""}${next && next.id === a.id ? " next" : ""}" href="#/activity/${encodeURIComponent(a.id)}">
+            <span class="mc-icon" aria-hidden="true">${secure ? "⭐" : esc(a.icon || "🔢")}</span><span class="mc-title">${esc(a.title)}</span>
+            <small>${s ? `Best ${s.best} of ${s.of}` : next && next.id === a.id ? "Next" : ""}</small></a>`;
+        }).join("")}</div>
+        <p class="hint">An activity gets its ⭐ once you get 8 in 10 right first time.${older ? "" : ` Or play <a href="#/activity/g-canopy-run">Counting Canopy</a> with Pip.`}</p>
+      </section>`;
+    app.querySelectorAll("[data-level]").forEach(btn => { btn.onclick = () => { mathsLevel = btn.dataset.level; showMaths(); }; });
+  }
+
   // Where a starting check put the pupil: the first list (or number activity) with a gap, in teaching order
   function savePlace(kind, results) {
     const gaps = checkGaps(results.map(r => ({ from: r.item.from, correct: r.correct })));
@@ -1086,7 +1144,7 @@
   function fitToScreen() {
     cancelAnimationFrame(fitFrame);
     fitFrame = requestAnimationFrame(() => {
-      const panel = app.querySelector(".panel.practice, .panel.start, .panel.summary");
+      const panel = app.querySelector(".panel.practice, .panel.start, .panel.summary, .panel.maths-page");
       if (!panel) return;
       panel.style.zoom = "";
       // Phones scroll by touch; a results table someone opened on purpose is left full size
@@ -1358,6 +1416,7 @@
     else if (parts[0] === "bests") showBests();
     else if (parts[0] === "parents") showParents();
     else if (parts[0] === "grownup") showGrownUp();
+    else if (parts[0] === "maths") showMaths();
     else if (parts[0] === "award") showAward(decodeURIComponent(parts[1] || ""));
     else if (parts[0] === "forest") showForest();
     else if (parts[0] === "stories") showStories();
@@ -1822,6 +1881,7 @@
         : `<div class="me-card quiet"><span class="me-icon" aria-hidden="true">${icon("✅")}</span><span class="me-text"><b>All caught up</b><span>No review words today</span></span></div>`}
       ${tile("#/sounds", "⭐", "My sounds", older ? `${secure} secure` : plural(secure, "star", "stars"))}
       ${tile("#/bests", "🏅", older ? "My progress" : "My bests", Object.keys(loadBests(prog).awards || {}).length ? `${plural(Object.keys(loadBests(prog).awards).length, "award", "awards")} · ${plural(week.thisWeek, "go", "goes")} this week` : `${plural(week.thisWeek, "go", "goes")} this week`)}
+      ${locked || !mathsJourney().length ? "" : tile("#/maths", "🔢", older ? "Maths" : "My maths", mathsStarted(loadBests(prog)) ? (mathsNext(prog) ? `Next: ${esc(mathsNext(prog).title)}` : "All secure ⭐") : "Find my starting place")}
       ${tile("#/grownup", "👪", "Show a grown-up", "What I've done this week")}
       ${older ? "" : tile("#/forest", "🌲", "Pip's Forest", `${FOREST.balance(forestState(prog))} glow seeds to use`)}
       ${storyActivities().length && !locked ? tile("#/stories", "📚", "My stories", `${readyStories(prog).length} ready to read`) : ""}
@@ -2142,6 +2202,8 @@
           </div>
           <div>
             <h2>Maths</h2>
+            ${(() => { const m = mathsJourney().length && mathsStarted(b) ? mathsNext(prog) : null;
+              return m ? `<p>Next in maths: <b>${esc(m.title)}</b> (${esc(levelLabel(m.level))}).</p>` : ""; })()}
             ${maths.length ? `<ul class="parent-list">${maths.slice(0, 6).map(row).join("")}</ul>` : `<p class="hint">No maths finished in the last two weeks.</p>`}
           </div>
         </div>
