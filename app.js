@@ -631,7 +631,8 @@
     union(ab.awards, bb.awards).forEach(k => { const x = (ab.awards || {})[k], y = (bb.awards || {})[k]; awards[k] = !x ? y : !y ? x : x < y ? x : y; });
     const days = [...new Set((ab.days || []).concat(bb.days || []))].sort().slice(-120);
     return { words, sounds, bests: { weeks, lists, forest: FOREST.merge(ab.forest, bb.forest),
-      done: Math.max(ab.done || 0, bb.done || 0), days, awards } };
+      done: Math.max(ab.done || 0, bb.done || 0), days, awards,
+      place: ((ab.place || {}).day || "") >= ((bb.place || {}).day || "") ? ab.place || bb.place || {} : bb.place } };
   }
 
   // Fetches the class's copy, merges it with this device's, and saves both. Resolves true if this
@@ -903,6 +904,66 @@
           <a class="btn" href="#/bests">Back to my bests</a></div>
       </section>`;
     $("#printCert").onclick = () => window.print();
+  }
+
+  /* ---------- Play next: one button that picks the most useful next piece of work ----------
+     In order: work the teacher set that the pupil hasn't finished today, review words that are due, then
+     the next list on the sound journey from the pupil's starting place (their starting check, or the first
+     list): the first one not yet done with 8 in 10 right first time, so a list comes back until it's secure.
+     With a class that shows only set work, only set work and review words are offered. */
+  const MASTERED = 0.8;
+  const journeyIds = () => STAGES.flatMap(st => st.lists.map(l => l.id));
+  const listSecure = (b, id) => { const s = b.lists[id]; return Boolean(s && s.of && s.best / s.of >= MASTERED); };
+  function journeyNext(prog = loadProgress()) {
+    const b = loadBests(prog), ids = journeyIds();
+    const from = Math.max(0, ids.indexOf((b.place || {}).spelling));
+    const id = ids.slice(from).find(x => LISTS[x] && !listSecure(b, x));
+    return id ? LISTS[id] : null;
+  }
+  const stageOf = id => (STAGES.find(st => st.lists.some(l => l.id === id)) || {}).stage || "";
+  function playNextHTML(prog, due, locked) {
+    const card = (href, title, detail, extra = "") => `<a class="play-next${extra}" href="${href}" id="playNext">
+      <span class="play-next-go" aria-hidden="true">▶</span><span class="play-next-text"><small>Play next</small><b>${esc(title)}</b><span>${esc(detail)}</span></span></a>`;
+    if (due) return card("#/review", "Practise again", `${plural(due, "word", "words")} from before, so they stick`);
+    if (locked || !STAGES.length) return "";
+    const b = loadBests(prog);
+    const started = Object.keys(b.lists).some(id => LISTS[id]) || (b.place && b.place.spelling);
+    if (!started) return `<div class="play-next start" id="playNext"><span class="play-next-go" aria-hidden="true">▶</span>
+        <span class="play-next-text"><small>New here?</small><b>Find my starting place</b><span>A few words to spell, so PopSpell knows where to start</span></span>
+        <span class="play-next-acts"><a class="btn primary" href="#/check/spelling">Find my place</a>
+          <a class="btn" href="#/list/${encodeURIComponent(journeyIds()[0])}">Start at the beginning</a></span></div>`;
+    const next = journeyNext(prog);
+    if (!next) return card("#/sounds", "You've done the whole journey!", "Keep your sounds sharp: practise any list again");
+    const s = b.lists[next.id];
+    return card(`#/list/${encodeURIComponent(next.id)}`, next.title,
+      s ? `Have another go: beat your best of ${s.best} out of ${s.of}` : stageOf(next.id).replace(/\s*\(.*\)$/, ""));
+  }
+  // Once the work the teacher set has arrived: the first piece not finished today becomes Play next
+  function playNextAssigned(lists) {
+    const box = $("#playNext");
+    if (!box || !lists.length) return;
+    const b = loadBests(), today = dayKey();
+    const idOf = l => decodeURIComponent(String(l.href).split("/").pop() || "");
+    const next = lists.find(l => !(b.lists[idOf(l)] && b.lists[idOf(l)].day === today)) || null;
+    if (!next || /review/.test(box.getAttribute("href") || "")) return;
+    const card = document.createElement("a");
+    card.className = "play-next set"; card.id = "playNext"; card.href = next.href;
+    card.innerHTML = `<span class="play-next-go" aria-hidden="true">▶</span><span class="play-next-text"><small>Play next · set by your teacher</small><b>${esc(next.title)}</b><span>${plural(lists.length, "piece", "pieces")} of work set for you</span></span>`;
+    box.replaceWith(card);
+  }
+  // Where a starting check put the pupil: the first list (or number activity) with a gap, in teaching order
+  function savePlace(kind, results) {
+    const gaps = checkGaps(results.map(r => ({ from: r.item.from, correct: r.correct })));
+    const order = kind === "spelling" ? journeyIds() : numberOrder().map(a => a.id);
+    const asked = results.map(r => r.item.from).filter(Boolean);
+    // No gap: start after the last thing it asked about
+    const place = gaps[0] || order[Math.min(order.length - 1, Math.max(...asked.map(id => order.indexOf(id)), 0) + 1)] || "";
+    if (!place) return "";
+    const prog = loadProgress(), b = loadBests(prog);
+    b.place = Object.assign({}, b.place, { [kind]: place, day: dayKey() });
+    prog.bests = b;
+    saveProgress(prog);
+    return place;
   }
 
   /* ---------- Little sounds ---------- */
@@ -1669,7 +1730,7 @@
     const icon = e => (older && ICONS[e] ? `<img src="assets/brand/teen/icon-${ICONS[e]}.svg" alt="" width="40" height="40">` : e);
     const tile = (href, emoji, title, detail, extra = "") => `<a class="me-card${extra}" href="${href}">
       <span class="me-icon" aria-hidden="true">${icon(emoji)}</span><span class="me-text"><b>${title}</b><span>${detail}</span></span></a>`;
-    $("#meCards").innerHTML = `
+    $("#meCards").innerHTML = `${playNextHTML(prog, due, locked)}
       ${due ? tile("#/review", "🔁", "Practise again", `${plural(due, "word", "words")} waiting`, " review")
         : `<div class="me-card quiet"><span class="me-icon" aria-hidden="true">${icon("✅")}</span><span class="me-text"><b>All caught up</b><span>No review words today</span></span></div>`}
       ${tile("#/sounds", "⭐", "My sounds", older ? `${secure} secure` : plural(secure, "star", "stars"))}
@@ -1685,7 +1746,7 @@
     const say = text => { const bubble = app.querySelector(".welcome .speech") || (() => {
       const p = document.createElement("p"); p.className = "speech"; p.setAttribute("aria-live", "polite");
       app.querySelector(".welcome .pip-wrap").append(p); return p; })(); bubble.textContent = text; };
-    say(due ? dueLine(due) : older ? PRACTISE_LINE : "Pick a stop on our journey. I'll hop along with you!");
+    say(due ? dueLine(due) : older ? PRACTISE_LINE : locked ? "Pick a stop on our journey. I'll hop along with you!" : "Press Play next, or pick a stop on our journey. I'll hop along with you!");
     refreshLook(getPupil());
 
     // Lists the teacher has set for this pupil, if the sheet is connected
@@ -1713,6 +1774,7 @@
           : "There's no new work set for you today. Practise your review words, or ask your teacher.";
       }
       if (!lists.length) return;
+      playNextAssigned(lists);
       // Opened with Start lesson: step straight into the first work set (only once in this tab)
       try {
         if (sessionStorage.getItem(START_LESSON_KEY) === "1") {
@@ -4691,15 +4753,21 @@
   function showCheckEnd() {
     newScreen();
     const n = session.results.length;
+    // Kept on the device as the pupil's starting place, so Play next can start there
+    const place = session.preview || TRIAL_MODE ? "" : savePlace(session.check, session.results);
+    const placeTitle = !place ? "" : session.check === "spelling" ? (LISTS[place] || {}).title || ""
+      : ((window.PopActivities && window.PopActivities.get(place)) || {}).title || "";
     app.innerHTML = `
       <section class="panel summary" style="--accent:${esc(session.list.accent)}">
         ${previewBanner()}
         ${pipHTML("big", "cheer", "", "celebrate")}
         <h1>All done, thank you!</h1>
         <p class="meta">${session.pupil ? `${esc(session.pupil)} · ` : ""}${esc(session.list.title)} · ${plural(n, session.check === "spelling" ? "word" : "question", session.check === "spelling" ? "words" : "questions")}</p>
-        <p class="tip">You worked really hard. Your teacher will use this to choose the right work for you.</p>
+        ${place && !CLASS ? `<p class="tip">You worked really hard! Here's where to start:</p>
+          <p class="place-found"><b>${esc(placeTitle)}</b></p>` : `<p class="tip">You worked really hard. Your teacher will use this to choose the right work for you.</p>`}
         ${REPORTING && !session.preview ? `<p class="sent" id="sent" aria-live="polite">📤 Sending to your teacher…</p>` : ""}
-        <div class="row center"><a class="btn primary" href="#/">Back to the start</a></div>
+        <div class="row center">${place && !CLASS ? `<a class="btn primary big" href="${session.check === "spelling" ? `#/list/${encodeURIComponent(place)}` : `#/activity/${encodeURIComponent(place)}`}">▶ Start here</a>
+          <a class="btn" href="#/">Home</a>` : `<a class="btn primary" href="#/">Back to the start</a>`}</div>
       </section>`;
     sayPhrase(PHRASES.finished);
     livePing(session, "end");

@@ -2751,3 +2751,20 @@ body.area-teacher:has(.t-app) .site-footer { display: none; }
   .award-page .cert-date { font-size: 13pt; }
   .award-page .cert-pip { width: 38mm; height: 38mm; }
 }
+
+/* Play next: the one big button on the pupil's home page */
+.play-next { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 16px; border-radius: 18px;
+  background: linear-gradient(135deg, #0b2e6b, #1557c0); color: #fff; text-decoration: none; box-shadow: 0 6px 0 #071f49; }
+.play-next:hover, .play-next:focus-visible { transform: translateY(-1px); outline: 3px solid var(--star); outline-offset: 2px; }
+.play-next-go { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--star); color: #0b2e6b; font-size: 1.5rem; }
+.play-next-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 220px; text-align: left; }
+.play-next-text small { opacity: .85; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; font-size: .72rem; }
+.play-next-text b { font-size: 1.2rem; line-height: 1.2; }
+.play-next-text span { opacity: .9; font-size: .9rem; }
+.play-next.start { cursor: default; }
+.play-next-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.play-next-acts .btn:not(.primary) { background: #fff; }
+.play-next.set { background: linear-gradient(135deg, #0f766e, #14a394); box-shadow: 0 6px 0 #0a5550; }
+.look-older .play-next { box-shadow: none; border-radius: 14px; }
+.place-found { font-size: 1.4rem; margin: 4px 0 12px; }
+@media (max-width: 640px) { .play-next-go { width: 42px; height: 42px; } .play-next-text b { font-size: 1.05rem; } }
