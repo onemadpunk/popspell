@@ -64,7 +64,7 @@ page.on("pageerror", e => errors.push(e.message));
 page.on("dialog", d => d.dismiss());
 await page.addInitScript(() => { window.print = () => { window.__printed = (window.__printed || 0) + 1; }; });
 await page.goto(`${base}/check.html#/teacher/library`);
-await page.waitForSelector("#libType", { timeout: 30000 });
+await page.waitForSelector("#libType", { state: "attached", timeout: 30000 }); // it sits in the folded "More filters"
 await page.evaluate(() => document.fonts && document.fonts.ready);
 
 const setType = type => page.evaluate(t => {
