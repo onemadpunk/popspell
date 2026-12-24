@@ -627,7 +627,11 @@
     union(ab.weeks, bb.weeks).forEach(k => { weeks[k] = Math.max(ab.weeks[k] || 0, bb.weeks[k] || 0); });
     const lists = {};
     union(ab.lists, bb.lists).forEach(k => { lists[k] = pick(ab.lists[k], bb.lists[k], (x, y) => x.best >= y.best); });
-    return { words, sounds, bests: { weeks, lists, forest: FOREST.merge(ab.forest, bb.forest) } };
+    const awards = {};
+    union(ab.awards, bb.awards).forEach(k => { const x = (ab.awards || {})[k], y = (bb.awards || {})[k]; awards[k] = !x ? y : !y ? x : x < y ? x : y; });
+    const days = [...new Set((ab.days || []).concat(bb.days || []))].sort().slice(-120);
+    return { words, sounds, bests: { weeks, lists, forest: FOREST.merge(ab.forest, bb.forest),
+      done: Math.max(ab.done || 0, bb.done || 0), days, awards } };
   }
 
   // Fetches the class's copy, merges it with this device's, and saves both. Resolves true if this
@@ -788,6 +792,117 @@
       ${notes.map(n => `<p class="${n.big ? "pb-big" : ""}">${n.big ? "🏅 " : ""}${esc(n.text)}</p>`).join("")}
       <a class="linklike" href="#/bests">See my bests</a>
     </div>` : "";
+
+  /* ---------- Rewards for all finished work: glow seeds, practice days and awards ---------- */
+
+  // Kept with the pupil's bests: how many pieces of work they have finished, the days they practised
+  // (the last 120) and each award with the day it was earned. Practice and placement checks earn nothing;
+  // Counting Canopy pays its own seeds, one a clearing.
+  const AWARDS = [
+    ...[1, 10, 25, 50, 100, 200].map(n => ({ id: `done-${n}`, icon: n === 1 ? "🌱" : "🏆", group: "done", n,
+      title: () => (n === 1 ? "First piece of work" : `${n} pieces of work`),
+      why: () => (n === 1 ? "for finishing a first piece of work on PopSpell" : `for finishing ${n} lists, activities and games`),
+      test: (p, b) => (b.done || 0) >= n })),
+    ...[5, 10, 20, 40].map(n => ({ id: `stars-${n}`, icon: "⭐", group: "stars", n,
+      title: older => (older ? `${n} secure sounds` : `${n} sound stars`),
+      why: () => `for spelling ${n} sounds right, again and again, on different days`,
+      test: p => secureSounds(p).size >= n })),
+    ...[2, 4, 8].map(n => ({ id: `weeks-${n}`, icon: "🔥", group: "weeks", n,
+      title: () => `${n} weeks in a row`, why: () => `for practising every week for ${n} weeks`,
+      test: (p, b) => bestRun(b) >= n })),
+    ...[3, 5].map(n => ({ id: `days-${n}`, icon: "📅", group: "days", n,
+      title: () => `${n === 3 ? "Three" : "Five"}-day week`, why: () => `for practising on ${n === 3 ? "three" : "five"} different days in one week`,
+      test: (p, b) => maxDaysInWeek(b) >= n }))
+  ];
+  const awardById = id => AWARDS.find(a => a.id === id) || null;
+  function bestRun(b) {
+    let best = 0, run = 0, prev = null;
+    Object.keys(b.weeks || {}).sort().forEach(k => {
+      run = prev && addDays(prev, 7) === k ? run + 1 : 1;
+      prev = k; best = Math.max(best, run);
+    });
+    return best;
+  }
+  function daysByWeek(b) {
+    const weeks = {};
+    (b.days || []).forEach(d => { const k = weekKey(new Date(`${d}T12:00:00`)); weeks[k] = (weeks[k] || 0) + 1; });
+    return weeks;
+  }
+  const maxDaysInWeek = b => Math.max(0, ...Object.values(daysByWeek(b)));
+  const daysThisWeek = b => daysByWeek(b)[weekKey()] || 0;
+  // Records any award now earned, with today's date, and returns the new ones
+  function newAwards(prog) {
+    const b = loadBests(prog);
+    b.awards = Object.assign({}, b.awards);
+    const fresh = AWARDS.filter(a => !b.awards[a.id] && a.test(prog, b));
+    fresh.forEach(a => { b.awards[a.id] = dayKey(); });
+    prog.bests = b;
+    return fresh;
+  }
+  // After a finished list, activity or game: one glow seed for finishing, one for 8 in 10 right first time,
+  // one for a new personal best
+  function rewardWork(s, firstGo, total, bestNotes) {
+    if (s.preview || TRIAL_MODE || !s.results.length || isAssessment(s.list && s.list.id)) return null;
+    const canopy = String((s.activity && s.activity.id) || "").startsWith("g-canopy-");
+    const newBest = bestNotes.some(n => /^New personal best/.test(n.text));
+    const prog = loadProgress();
+    const b = loadBests(prog);
+    b.done = (b.done || 0) + 1;
+    b.days = [...new Set((b.days || []).concat(dayKey()))].sort().slice(-120);
+    const seeds = canopy ? 0 : 1 + (total && firstGo / total >= 0.8 ? 1 : 0) + (newBest ? 1 : 0);
+    if (seeds) b.forest = FOREST.addSeeds(b.forest, `work-${dayKey().replace(/-/g, "")}`, seeds);
+    prog.bests = b;
+    const awards = newAwards(prog);
+    saveProgress(prog);
+    return { seeds, awards, days: daysThisWeek(prog.bests), goal: FOREST.nextGoal(prog.bests.forest) };
+  }
+  function rewardHTML(r) {
+    if (!r) return "";
+    const older = isOlder();
+    const seedLine = !older && r.seeds ? `<p class="reward-seeds">✨ <b>+${r.seeds} glow ${r.seeds === 1 ? "seed" : "seeds"}</b> for Pip's Forest${
+      r.goal ? (r.goal.need ? ` · ${r.goal.need} more to build the ${esc(r.goal.item.name.toLowerCase())}` : ` · you can build the ${esc(r.goal.item.name.toLowerCase())} now!`) : ""}
+      <a class="linklike" href="#/forest">Visit my forest</a></p>` : "";
+    const dayLine = r.days >= 2 ? `<p class="reward-days">📅 You've practised on ${r.days} days this week.</p>` : "";
+    const awardLines = r.awards.map(a => `<p class="reward-award">${a.icon} <b>New award: ${esc(a.title(older))}!</b>
+      <a class="linklike" href="#/award/${a.id}">See my certificate</a></p>`).join("");
+    return seedLine || dayLine || awardLines ? `<div class="rewards${awardLines ? " pop" : ""}">${awardLines}${seedLine}${dayLine}</div>` : "";
+  }
+  // My bests: the awards earned, and the next one in each kind to aim for
+  function awardsHTML(prog = loadProgress()) {
+    const b = loadBests(prog), older = isOlder(), got = b.awards || {};
+    const earned = AWARDS.filter(a => got[a.id]);
+    const next = [...new Set(AWARDS.map(a => a.group))].map(g => AWARDS.find(a => a.group === g && !got[a.id])).filter(Boolean);
+    const date = d => new Date(`${d}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    return `<h2>My awards</h2>
+      ${earned.length ? `<div class="award-grid">${earned.map(a => `<a class="award-card" href="#/award/${a.id}">
+          <span class="award-icon" aria-hidden="true">${a.icon}</span><b>${esc(a.title(older))}</b><small>${esc(date(got[a.id]))} · certificate</small></a>`).join("")}</div>`
+        : `<p>Finish a list, an activity or a game to earn your first award.</p>`}
+      ${next.length ? `<h3 class="award-next-head">Up next</h3><div class="award-grid next">${next.map(a => `<div class="award-card locked">
+          <span class="award-icon" aria-hidden="true">${a.icon}</span><b>${esc(a.title(older))}</b><small>${esc(a.why(older))}</small></div>`).join("")}</div>` : ""}`;
+  }
+  // A certificate to print: A4 landscape, with the pupil's name, the award and the day it was earned
+  function showAward(id) {
+    const a = awardById(id), b = loadBests(), day = (b.awards || {})[id], name = getPupil();
+    if (!a || !day || !name) { history.replaceState(null, "", "#/bests"); return showBests(); }
+    const older = isOlder();
+    document.title = `${a.title(older)} · ${SITE.title}`;
+    app.innerHTML = `<section class="panel award-page">
+        <a class="back no-print" href="#/bests">← My bests</a>
+        <div class="certificate${older ? " plain" : ""}">
+          <img class="cert-logo" src="assets/brand/wordmark.png" alt="PopSpell" width="200" height="80">
+          <p class="cert-small">This certificate is awarded to</p>
+          <p class="cert-name">${esc(name)}</p>
+          <p class="cert-icon" aria-hidden="true">${a.icon}</p>
+          <p class="cert-title">${esc(a.title(older))}</p>
+          <p class="cert-why">${esc(a.why(older))}</p>
+          <p class="cert-date">${esc(new Date(`${day}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }))}</p>
+          ${older ? "" : `<img class="cert-pip" src="assets/brand/pip-celebrate-small.webp" alt="" width="110" height="110">`}
+        </div>
+        <div class="row center no-print"><button class="btn primary" type="button" id="printCert">🖨️ Print my certificate</button>
+          <a class="btn" href="#/bests">Back to my bests</a></div>
+      </section>`;
+    $("#printCert").onclick = () => window.print();
+  }
 
   /* ---------- Little sounds ---------- */
 
@@ -1100,6 +1215,7 @@
     else if (parts[0] === "make") { history.replaceState(null, "", "#/"); showHome(); } // locked: back to the lists
     else if (parts[0] === "sounds") showSounds();
     else if (parts[0] === "bests") showBests();
+    else if (parts[0] === "award") showAward(decodeURIComponent(parts[1] || ""));
     else if (parts[0] === "forest") showForest();
     else if (parts[0] === "stories") showStories();
     else if (parts[0] === "check" && CHECKS[parts[1]] && (parts[1] === "spelling" || window.PopActivities)) showCheckStart(parts[1]);
@@ -1556,7 +1672,7 @@
       ${due ? tile("#/review", "🔁", "Practise again", `${plural(due, "word", "words")} waiting`, " review")
         : `<div class="me-card quiet"><span class="me-icon" aria-hidden="true">${icon("✅")}</span><span class="me-text"><b>All caught up</b><span>No review words today</span></span></div>`}
       ${tile("#/sounds", "⭐", "My sounds", older ? `${secure} secure` : plural(secure, "star", "stars"))}
-      ${tile("#/bests", "🏅", older ? "My progress" : "My bests", `${plural(week.thisWeek, "go", "goes")} this week`)}
+      ${tile("#/bests", "🏅", older ? "My progress" : "My bests", Object.keys(loadBests(prog).awards || {}).length ? `${plural(Object.keys(loadBests(prog).awards).length, "award", "awards")} · ${plural(week.thisWeek, "go", "goes")} this week` : `${plural(week.thisWeek, "go", "goes")} this week`)}
       ${older ? "" : tile("#/forest", "🌲", "Pip's Forest", `${FOREST.balance(forestState(prog))} glow seeds to use`)}
       ${storyActivities().length && !locked ? tile("#/stories", "📚", "My stories", `${readyStories(prog).length} ready to read`) : ""}
       ${locked || older ? "" : tile("#/activity/g-hopper-short", "🎮", "Sound Hopper", "Build Pip's bridge")}
@@ -1796,7 +1912,9 @@
           <div><b>${w.thisWeek}</b><span>${w.thisWeek === 1 ? "go" : "goes"} this week</span></div>
           <div><b>${Math.max(w.bestWeek, w.thisWeek)}</b><span>goes in my best week</span></div>
           <div><b>${w.run}</b><span>${w.run === 1 ? "week" : "weeks"} in a row</span></div>
+          <div><b>${daysThisWeek(b)}</b><span>${daysThisWeek(b) === 1 ? "day" : "days"} practised this week</span></div>
         </div>
+        ${awardsHTML()}
         <h2>My best scores</h2>
         ${scores.length ? `
           <table class="results">
@@ -1861,8 +1979,9 @@
       return;
     }
     app.innerHTML = `<section class="panel forest-page"><a class="back" href="#/">← Home</a>
-      <h1>🌲 ${esc(getPupil())}'s Forest</h1><p>Play Counting Canopy to collect glow seeds. Choose what Pip builds here.</p>
-      <div id="forestCollection"></div><a class="btn primary" href="#/activity/g-canopy-run">Play Counting Canopy →</a></section>`;
+      <h1>🌲 ${esc(getPupil())}'s Forest</h1><p>Finish any list, activity or game to collect glow seeds: one for finishing, one for 8 in 10 right first time, one for a new best. Counting Canopy gives one for every clearing. Choose what Pip builds here.</p>
+      <div id="forestCollection"></div><div class="row center"><a class="btn primary" href="#/">Find something to do →</a>
+      <a class="btn" href="#/activity/g-canopy-run">Play Counting Canopy</a></div></section>`;
     renderForestCollection($("#forestCollection"), previewMode);
     if (REPORTING && syncedFor !== getPupil())
       syncProgress().then(learned => { if (learned && $("#forestCollection")) renderForestCollection($("#forestCollection"), previewMode); });
@@ -1942,15 +2061,21 @@
   function progressHTML() {
     const n = session.items.length;
     const earned = session.results.reduce((t, r) => t + r.stars, 0);
+    // Right first time in a row, counted back from the last answer
+    let streak = 0;
+    for (let k = session.results.length - 1; k >= 0 && session.results[k].correct && !session.results[k].wrong.length; k--) streak++;
     return `
       ${previewBanner()}
       <div class="progress">
         <a class="stop" href="#/" id="stopLink">✕ Stop</a>
         <span>${WORD_GAME_STEP[session.items[session.i]?.kind] ? WORD_GAME_STEP[session.items[session.i].kind](session.i, n) : session.activity && session.items[session.i]?.kind === "map" ? "Crossing" : session.activity && session.items[session.i]?.kind === "switch" ? "Door" : session.activity && session.items[session.i]?.kind === "canopy" ? "Clearing" : session.activity ? "Question" : "Word"}${WORD_GAME_STEP[session.items[session.i]?.kind] ? "" : ` ${session.i + 1} of ${n}`}</span>
         ${helpHTML()}
+        ${streak >= 3 ? `<span class="streak" aria-label="${streak} right first time in a row">🔥 ${streak} in a row</span>` : ""}
         <span class="earned" aria-label="${earned} stars">★ ${earned}</span>
       </div>
-      <div class="bar" aria-hidden="true"><span style="width:${(session.i / n) * 100}%"></span></div>`;
+      <div class="bar trail" aria-hidden="true"><span style="width:${(session.i / n) * 100}%"></span>
+        ${isOlder() || session.preview ? "" : `<img class="trail-pip" src="assets/brand/pip-hop-small.webp" alt="" width="30" height="30" style="left:${(session.i / n) * 100}%">`}
+        <span class="trail-goal">${isOlder() ? "🏁" : "✨"}</span></div>`;
   }
 
   // The address doesn't change during practice, so "Stop" has to redraw the start screen itself.
@@ -2195,6 +2320,7 @@
     const newStars = [...secureSounds(loadProgress())].filter(t => !session.secureBefore.has(t));
     const comingBack = session.preview ? 0 : all.filter(x => !(x.correct && !x.wrong.length)).length;
     const bestNotes = personalBests(session, firstGo, r.length);
+    const reward = rewardWork(session, firstGo, r.length, bestNotes);
 
     // Which sounds went wrong on the first try, and in which words — the useful bit for the teacher
     const bySound = {};
@@ -2220,6 +2346,7 @@
             ${newStars.map(t => `<span class="star-badge">⭐ ${esc(label(t))}</span>`).join("")}
             <a class="linklike" href="#/sounds">See all my sounds</a>
           </div>` : ""}
+        ${rewardHTML(reward)}
         ${bestsHTML(bestNotes)}
         ${challenges.length ? `
           <p class="challenge-result">🔍 New words: <b>${challengeRight} of ${challenges.length}</b> right${challengeRight === challenges.length ? " — you can use the rule!" : ""}</p>` : ""}
@@ -4097,6 +4224,7 @@
     const canopy = String(act.id || "").startsWith("g-canopy-");
     const glowEarned = canopy ? r.length : 0;
     const bestNotes = personalBests(session, firstGo, r.length);
+    const reward = rewardWork(session, firstGo, r.length, bestNotes);
     app.innerHTML = `
       <section class="panel summary" style="--accent:${esc(act.colour)}">
         ${previewBanner()}
@@ -4111,6 +4239,7 @@
           <div id="forestCollection"></div>
           ${session.preview ? "" : `<p><a class="btn small" href="#/forest">Visit my forest →</a></p>`}` : ""}
         ${REPORTING && !session.preview ? `<p class="sent no-print" id="sent" aria-live="polite">📤 Sending to your teacher…</p>` : ""}
+        ${rewardHTML(reward)}
         ${bestsHTML(bestNotes)}
         <details class="summary-details"><summary>See all my answers</summary>
         ${Object.keys(skills).length ? `<div class="sound-report"><h2>To practise</h2><ul>${Object.entries(skills).sort((a, b) => b[1] - a[1])

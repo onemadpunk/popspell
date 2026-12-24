@@ -756,6 +756,14 @@ button.switch-block, .switch-gap, .switch-choice { cursor: pointer; }
 .forest-decor.flowers { left: 41%; bottom: 30px; }
 .forest-decor.treehouse { right: 15%; top: 40px; }
 .forest-decor.rainbow { left: 48%; bottom: 34px; font-size: 5rem; }
+.forest-decor.birdbox { left: 25%; top: 22px; font-size: 2.4rem; }
+.forest-decor.mushrooms { left: 27%; bottom: 8px; font-size: 2.4rem; }
+.forest-decor.frog { left: 62%; bottom: 2px; font-size: 2.4rem; }
+.forest-decor.hedgehog { right: 3%; bottom: 6px; font-size: 2.4rem; }
+.forest-decor.butterfly { left: 58%; top: 30px; font-size: 2.4rem; }
+.forest-decor.tent { left: 1%; bottom: 8px; font-size: 2.6rem; }
+.forest-decor.kite { left: 4%; top: 10px; font-size: 2.6rem; }
+.forest-decor.star { left: 70%; top: 6px; font-size: 2.4rem; }
 .forest-shop { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; margin: 12px auto 18px; }
 .forest-item { display: grid; justify-items: center; gap: 5px; padding: 13px 8px; border: 2px solid #bcd9c3;
   border-radius: 18px; background: #f9fffa; }
@@ -2630,4 +2638,48 @@ body.area-teacher:has(.t-app) .site-footer { display: none; }
 @media (max-width: 640px) {
   .next-path li { grid-template-columns: 2.4rem 1fr; }
   .next-acts { grid-column: 1 / -1; justify-content: flex-start; }
+}
+
+/* Rewards for all finished work: glow seeds, practice days, awards and certificates */
+.bar.trail { position: relative; overflow: visible; }
+.bar.trail > span:first-child { overflow: hidden; }
+.trail-pip { position: absolute; top: 50%; width: 30px; height: 30px; transform: translate(-50%, -55%); object-fit: contain; transition: left .4s ease; pointer-events: none; }
+.trail-goal { position: absolute; right: -6px; top: 50%; transform: translateY(-50%); font-size: 1.1rem; line-height: 1; }
+.streak { color: #c2410c; animation: pip-bob 1.6s ease-in-out infinite; }
+.rewards { margin: 10px auto; max-width: 620px; padding: 10px 16px; border-radius: 16px; background: #fff8d9; border: 2px solid #f3d27a; }
+.rewards p { margin: 4px 0; }
+.reward-award { font-size: 1.1rem; }
+.award-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 8px 0 14px; }
+.award-card { display: grid; justify-items: center; text-align: center; gap: 4px; padding: 12px 8px; border-radius: 16px; border: 2px solid #f3d27a;
+  background: #fff8d9; color: var(--ink); text-decoration: none; }
+.award-card small { color: var(--muted); }
+.award-card.locked { background: #f5f7fb; border: 2px dashed var(--line); opacity: .8; }
+.award-card.locked .award-icon { filter: grayscale(1); opacity: .6; }
+.award-icon { font-size: 2.2rem; }
+.award-next-head { margin: 4px 0 0; font-size: 1rem; color: var(--muted); }
+.certificate { position: relative; max-width: 900px; margin: 12px auto; padding: 36px 40px; text-align: center; background: #fffdf5;
+  border: 10px double #e9b949; border-radius: 18px; }
+.certificate.plain { border-color: var(--primary); background: #fff; }
+.cert-logo { width: 170px; height: auto; }
+.cert-small { margin: 8px 0 0; color: var(--muted); font-size: 1.1rem; }
+.cert-name { margin: 2px 0 4px; font-size: 3rem; font-weight: 900; color: var(--primary); }
+.cert-icon { margin: 0; font-size: 3.5rem; }
+.cert-title { margin: 0; font-size: 2rem; font-weight: 800; }
+.cert-why { margin: 6px 0; font-size: 1.15rem; }
+.cert-date { margin: 10px 0 0; color: var(--muted); }
+.cert-pip { position: absolute; right: 28px; bottom: 20px; width: 110px; height: 110px; object-fit: contain; }
+@page certificate { size: A4 landscape; margin: 12mm; }
+@media print {
+  body:has(.award-page) footer, body:has(.award-page) .topbar { display: none !important; }
+  .award-page { page: certificate; box-shadow: none; border: 0; padding: 0; margin: 0; max-width: none; }
+  .award-page .certificate { max-width: none; min-height: 160mm; box-sizing: border-box; margin: 0; padding: 10mm 16mm; break-inside: avoid;
+    display: flex; flex-direction: column; justify-content: center; align-items: center; }
+  .award-page .cert-logo { width: 34mm; }
+  .award-page .cert-small { font-size: 16pt; }
+  .award-page .cert-name { font-size: 44pt; }
+  .award-page .cert-icon { font-size: 42pt; }
+  .award-page .cert-title { font-size: 30pt; }
+  .award-page .cert-why { font-size: 16pt; }
+  .award-page .cert-date { font-size: 13pt; }
+  .award-page .cert-pip { width: 38mm; height: 38mm; }
 }
